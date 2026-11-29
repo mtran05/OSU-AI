@@ -53,7 +53,10 @@ class EnvConfig:
     grid_w: int = 24  # aim grid columns over the playfield (cells are 512/24 = 21.3 osu!px wide)
     grid_h: int = 18  # aim grid rows (384/18 = 21.3 osu!px tall)
     late_press: bool = False  # add "K1 late" / "K2 late": the key goes down at the decision's middle tick, not its first
-    max_speed: float = 8000.0  # cursor speed cap in osu!px per second (11* maps jump at up to ~6300 px/s)
+    # cursor speed cap in osu!px per second (11* maps average up to ~6300 px/s on jumps; fast players peak above 10,000).
+    # At 8000 (133 px per tick) a round 7 agent's key often went down a tick before the cursor reached the note on a
+    # jump: 11 of its 33 presses just off a note were made at full speed. 12000 covers 200 px per tick.
+    max_speed: float = 12000.0
     episode_seconds: float = 30.0  # training episodes are random windows of this length
     skip_breaks: bool = True  # fast-forward through empty stretches longer than one second
     miss_window: float = 400.0  # pressing a head earlier than w50 but inside this window is a miss
@@ -78,6 +81,11 @@ class EnvConfig:
     # centre; a round 2 agent hit with a 16-17 ms spread, slightly late, and at OD 8 (300 window +-32 ms) lost most of
     # its accuracy to 100s. The bonus rewards a margin, which high-OD maps need.
     timing_bonus: float = 0.2
+    # bonus on top of any hit (300, 100 or 50) of a circle or slider head, largest for a press with the cursor on the
+    # circle's centre and falling linearly to 0 at its edge. Without it a hit anywhere inside the circle pays the same:
+    # a round 7 agent missed by pressing just outside notes, 9 times resting at 1.00-1.04 radii (an aim cell just past
+    # the edge) and 18 times while the cursor was still travelling onto the note, which a centred press waits out.
+    aim_bonus: float = 0.1
     # 100 and 50 are worth 1/3 and 1/6 of a 300, the weights of lazer's accuracy, so timing matters as much as it
     # does to the score: a press one tick late that drops a 300 to a 100 loses two thirds of the hit
     # an early hit (before the object's time) is paid on the tick the object's time comes, not on the press: with
@@ -551,6 +559,9 @@ class OsuEnv:
         reward = self._grade_reward(grade)
         if grade == 300 and md.w300 > 0.0:  # centred presses pay a little more (see EnvConfig.timing_bonus)
             reward += self.cfg.timing_bonus * max(0.0, 1.0 - abs(dt) / md.w300)
+        if grade and md.radius > 0.0:  # a press nearer the circle's centre pays a little more (EnvConfig.aim_bonus)
+            d = math.hypot(self.x - float(md.px[j]), self.y - float(md.py[j]))
+            reward += self.cfg.aim_bonus * max(0.0, 1.0 - d / md.radius)
         if grade and dt < 0.0 and self.cfg.pay_hits_on_time:
             self.pending.append((float(md.times[j]), reward))  # paid when the object's time comes
             return 0.0
