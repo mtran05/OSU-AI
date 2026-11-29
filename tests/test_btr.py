@@ -170,3 +170,14 @@ def test_the_head_runs_in_float32_under_mixed_precision():
             hid, pooled = net._features(x)
         assert hid.dtype == torch.float32 and pooled.dtype == torch.float32
         assert torch.allclose(net._head(hid, pooled, None), q, atol=1e-6)
+
+
+def test_greedy_actions_runs_without_grad():
+    from osuai.dqn import greedy_actions
+
+    net = _net(encoder="conv").train()
+    grad_seen = []
+    net.torso.register_forward_hook(lambda *_: grad_seen.append(torch.is_grad_enabled()))
+    obs = np.zeros((2, 4, *ENV.obs_shape), dtype=np.uint8)
+    assert greedy_actions(net, obs, torch.device("cpu")).shape == (2,)
+    assert grad_seen == [False]

@@ -218,6 +218,7 @@ class Beatmap:
     path: Path | None = None
     raw_bytes: bytes = b""
     warnings: list[str] = field(default_factory=list)
+    stacked: bool = False  # parsed with enable_stacking: object positions include the stack offsets
 
     @property
     def max_combo(self) -> int:
@@ -240,28 +241,42 @@ class Beatmap:
         """Return (beat_length, sv) active at map time t."""
         return resolve_timing_at(self.timing_points, t)
 
-    def with_mods(self, mods: Iterable[str] | str | int, hr_flip_y: bool = False) -> Beatmap:
+    def with_mods(self, mods: Iterable[str] | str | int, hr_flip_y: bool = True) -> Beatmap:
         mod_tuple, bitmask = parse_mods(mods)
         new_diff = apply_mods_to_difficulty(self.base_difficulty, mod_tuple, bitmask)
         r = new_diff.circle_radius
-        flip = hr_flip_y and ("HR" in mod_tuple)
-        new_objs: list[HitObject] = []
-        for obj in self.objects:
-            if not flip:
-                new_objs.append(replace(obj, radius=r))
-            else:
-                new_objs.append(
-                    replace(
-                        obj,
-                        pos=Vec2(obj.pos.x, PLAYFIELD_H - obj.pos.y),
-                        end_pos=Vec2(obj.end_pos.x, PLAYFIELD_H - obj.end_pos.y),
-                        radius=r,
-                        path=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.path],
-                        tick_positions=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.tick_positions],
-                        repeat_positions=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.repeat_positions],
-                    )
-                )
+        flip = hr_flip_y and (("HR" in mod_tuple) != ("HR" in self.difficulty.mods))
+        new_objs = [replace(obj, radius=r) for obj in self.objects]
+        if self.stacked:  # back to the map's own positions: stacking runs after the flip, with the modded preempt
+            new_objs = [_shift_object(o, Vec2(3.0, 3.0) * o.stack_count) for o in new_objs]
+        if flip:
+            new_objs = [_flip_object_y(o) for o in new_objs]
+        if self.stacked:
+            apply_stacking(new_objs, new_diff.preempt, self.stack_leniency)
         return replace(self, difficulty=new_diff, objects=new_objs)
+
+
+def _shift_object(obj: HitObject, delta: Vec2) -> HitObject:
+    return replace(
+        obj,
+        pos=obj.pos + delta,
+        end_pos=obj.end_pos + delta,
+        path=[p + delta for p in obj.path],
+        tick_positions=[p + delta for p in obj.tick_positions],
+        repeat_positions=[p + delta for p in obj.repeat_positions],
+        stack_count=0,
+    )
+
+
+def _flip_object_y(obj: HitObject) -> HitObject:
+    return replace(
+        obj,
+        pos=Vec2(obj.pos.x, PLAYFIELD_H - obj.pos.y),
+        end_pos=Vec2(obj.end_pos.x, PLAYFIELD_H - obj.end_pos.y),
+        path=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.path],
+        tick_positions=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.tick_positions],
+        repeat_positions=[Vec2(p.x, PLAYFIELD_H - p.y) for p in obj.repeat_positions],
+    )
 
 
 def parse_mods(mods: Iterable[str] | str | int | None) -> tuple[tuple[str, ...], int]:
@@ -327,7 +342,7 @@ def parse_mods(mods: Iterable[str] | str | int | None) -> tuple[tuple[str, ...],
 def apply_mods_to_difficulty(base: Difficulty, mods: tuple[str, ...], bitmask: int) -> Difficulty:
     hp, cs, od, ar = base.hp, base.cs, base.od, base.ar
     if "HR" in mods:
-        cs = min(cs * 1.4, 10.0)
+        cs = min(cs * 1.3, 10.0)
         ar = min(ar * 1.4, 10.0)
         od = min(od * 1.4, 10.0)
         hp = min(hp * 1.4, 10.0)
@@ -826,6 +841,8 @@ def parse_osu(source: str | Path | bytes, mods: Iterable[str] | str | int | None
             )
 
     objects.sort(key=lambda o: o.time)
+    if "HR" in mod_tuple:
+        objects = [_flip_object_y(o) for o in objects]
     if enable_stacking:
         apply_stacking(objects, active_diff.preempt, stack_leniency)
 
@@ -845,6 +862,7 @@ def parse_osu(source: str | Path | bytes, mods: Iterable[str] | str | int | None
         path=path,
         raw_bytes=raw_bytes,
         warnings=warnings,
+        stacked=enable_stacking,
     )
 
 

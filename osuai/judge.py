@@ -137,6 +137,8 @@ class _Input:
 
     def pos_at(self, t: float) -> tuple[float, float]:
         fr = self.frames
+        if not fr:
+            return (0.0, 0.0)
         i = bisect.bisect_right(self.times, t) - 1
         if i < 0:
             return (fr[0].x, fr[0].y)

@@ -48,6 +48,9 @@ ApproachRate: 5
     assert res.max_combo == 3
     assert not res.perfect
 
+    empty = judge_replay(parse_osu(COMPLEX_MAP), [])
+    assert empty.n_miss == len(parse_osu(COMPLEX_MAP).objects) and empty.score == 0
+
 
 def test_perfect_play_scores_100_percent_full_combo_with_mods():
     for mod in ("NM", "HR", "DT", "HR,DT", "EZ", "HT"):

@@ -117,10 +117,15 @@ def test_repeat_slider_end_parity_and_monotonic_ticks():
 def test_mods_hr_ez_dt_ht_and_bitmask():
     bm = parse_osu(MINIMAL_OSU)
     hr_bm = bm.with_mods("HR,DT")
-    assert math.isclose(hr_bm.difficulty.cs, min(4.0 * 1.4, 10.0))
+    assert math.isclose(hr_bm.difficulty.cs, min(4.0 * 1.3, 10.0))
     assert math.isclose(hr_bm.difficulty.od, 10.0)  # 8 * 1.4 capped at 10
     assert math.isclose(hr_bm.difficulty.clock_rate, 1.5)
     assert hr_bm.difficulty.mods_bitmask == (16 | 64)
+    # HR flips Y (384 - y); applying HR again does not double-flip, and parse_osu(..., mods="HR") matches
+    assert math.isclose(hr_bm.objects[1].pos.y, 384.0 - bm.objects[1].pos.y)
+    assert math.isclose(hr_bm.with_mods("HR").objects[1].pos.y, hr_bm.objects[1].pos.y)
+    assert math.isclose(hr_bm.with_mods("NM").objects[1].pos.y, bm.objects[1].pos.y)
+    assert math.isclose(parse_osu(MINIMAL_OSU, mods="HR").objects[1].pos.y, hr_bm.objects[1].pos.y)
 
     ez_bm = bm.with_mods(["EZ", "HT"])
     assert math.isclose(ez_bm.difficulty.cs, 2.0)
@@ -131,3 +136,21 @@ def test_mods_hr_ez_dt_ht_and_bitmask():
         parse_mods("HR,EZ")
     with pytest.raises(ValueError):
         parse_mods("RX")
+
+
+def test_stacking_follows_hr_flip_and_modded_preempt():
+    # three circles on one spot, 400 ms apart: AR 8 (preempt 750 ms, x0.7 leniency = 525 ms) stacks them,
+    # HR's AR 10 (450 ms -> 315 ms) does not
+    stack_osu = MINIMAL_OSU.split("[HitObjects]")[0] + "[HitObjects]\n" + "".join(
+        f"100,100,{t},1,0,0:0:0:0:\n" for t in (1000, 1400, 1800))
+    nm = parse_osu(stack_osu, enable_stacking=True)
+    hr = parse_osu(stack_osu, mods="HR", enable_stacking=True)
+    assert [(o.pos.x, o.pos.y) for o in nm.objects] == [(94.0, 94.0), (97.0, 97.0), (100.0, 100.0)]
+    assert [(o.pos.x, o.pos.y) for o in hr.objects] == [(100.0, 284.0)] * 3
+
+    def pos(bm):
+        return [(o.pos.x, o.pos.y, o.stack_count) for o in bm.objects]
+
+    assert pos(nm.with_mods("HR")) == pos(hr)
+    assert pos(hr.with_mods("NM")) == pos(nm)
+    assert pos(nm.with_mods("HR").with_mods("HR")) == pos(hr)
