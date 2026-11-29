@@ -503,7 +503,7 @@ def cmd_train(args: argparse.Namespace) -> int:
     # --reward-* are signed: hits earn (0 or more), misses cost (0 or less), and a better grade never earns less
     for flag, value, sign in (
         ("--reward-300", args.reward_300, 1), ("--reward-100", args.reward_100, 1), ("--reward-50", args.reward_50, 1),
-        ("--reward-tick", args.reward_tick, 1), ("--reward-tail", args.reward_tail, 1), ("--timing-bonus", args.timing_bonus, 1),
+        ("--reward-tick", args.reward_tick, 1), ("--reward-tail", args.reward_tail, 1), ("--timing-bonus", args.timing_bonus, 1), ("--aim-bonus", args.aim_bonus, 1),
         ("--reward-miss", args.reward_miss, -1), ("--reward-tick-miss", args.reward_tick_miss, -1),
     ):
         if value * sign < 0:
@@ -532,6 +532,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         hold_cost=args.hold_cost,
         empty_press_cost=args.empty_press_cost,
         timing_bonus=args.timing_bonus,
+        aim_bonus=args.aim_bonus,
         r_spin=args.spin_reward,
         r_spin_bonus=args.spin_bonus,
         spin_max_deg=args.spin_max_deg,
@@ -905,6 +906,11 @@ def build_parser() -> argparse.ArgumentParser:
         "so presses aim for the window's centre (0 or more; 0 = off)",
     )
     p_tr.add_argument(
+        "--aim-bonus", type=float, default=0.1,
+        help="Extra reward for any hit of a circle or slider head, largest with the cursor on the circle's centre and falling "
+        "to 0 at its edge, so presses aim for the centre (0 or more; 0 = off)",
+    )
+    p_tr.add_argument(
         "--hold-cost", type=float, default=0.2,
         help="Taken off the reward per second a key is held while nothing needs one: no slider in progress, no spinner "
         "running (a positive number; 0 = off)",
@@ -1015,7 +1021,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--per-beta", type=float, default=0.4,
         help="Prioritized replay: starting strength of the correction for non-uniform sampling; rises to 1 over the round",
     )
-    p_tr.add_argument("--max-speed", type=float, default=8000.0, help="Cursor speed cap in osu!px per second")
+    p_tr.add_argument("--max-speed", type=float, default=12000.0, help="Cursor speed cap in osu!px per second")
     p_tr.add_argument("--learning-starts", type=int, default=20_000, help="Transitions collected before learning starts")
     p_tr.add_argument("--target-update", type=int, default=500, help="Gradient updates between target-network syncs")
     p_tr.add_argument("--key-explore", type=float, default=0.2, help="Probability that a random action holds a key (K1 or K2)")

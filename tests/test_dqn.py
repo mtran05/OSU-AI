@@ -819,8 +819,8 @@ def test_early_hits_are_paid_at_the_objects_time():
     two = "256,192,2000,1,0\n256,192,4000,1,0"
 
     def run(pay_on_time: bool, press_at: float, obj: str = two, cut_after_press: bool = False) -> tuple[list[float], list[float], OsuEnv]:
-        # no timing bonus: these presses compare the hit's own reward (the bonus is tested on its own)
-        cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, pay_hits_on_time=pay_on_time, timing_bonus=0.0)
+        # no timing or aim bonus: these presses compare the hit's own reward (the bonuses are tested on their own)
+        cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, pay_hits_on_time=pay_on_time, timing_bonus=0.0, aim_bonus=0.0)
         env = OsuEnv(MapData(parse_osu(_one_object_map(obj)), cfg), cfg)
         env.reset(mode="full")
         times, rewards, done = [], [], False
@@ -958,9 +958,33 @@ def test_arrival_cost_asks_for_the_cursor_on_the_note_before_its_time():
     assert env.stats.late_arrival_ticks == 0
 
 
+def test_aim_bonus_pays_most_for_a_press_on_the_centre():
+    """Any hit pays aim_bonus more for the cursor on the circle's centre, falling linearly to 0 at its edge."""
+    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, timing_bonus=0.0)
+    md = MapData(parse_osu(_one_object_map("256,192,2000,1,0\n256,192,4000,1,0")), cfg)
+
+    def hit_reward(dx: float, dt: float = 0.0) -> float:
+        env = OsuEnv(md, cfg)
+        env.reset(mode="full")
+        env.x, env.y = 256.0 + dx, 192.0
+        return env._judge_head(0, dt) + env._pay_pending()
+
+    assert np.isclose(hit_reward(0.0), cfg.r300 + cfg.aim_bonus)
+    assert np.isclose(hit_reward(md.radius / 2), cfg.r300 + cfg.aim_bonus / 2)
+    assert np.isclose(hit_reward(md.radius), cfg.r300)
+    assert np.isclose(hit_reward(0.0, dt=md.w300 + 1.0), cfg.r100 + cfg.aim_bonus)  # any grade, not just 300s
+    env = OsuEnv(md, cfg)
+    env.reset(mode="full")
+    assert np.isclose(env._judge_head(0, None), cfg.r_miss)  # a miss gets nothing
+    off = EnvConfig(aim_shaping=0.0, skip_breaks=False, timing_bonus=0.0, aim_bonus=0.0)
+    env = OsuEnv(MapData(parse_osu(_one_object_map("256,192,2000,1,0")), off), off)
+    env.reset(mode="full")
+    assert np.isclose(env._judge_head(0, 0.0), off.r300)
+
+
 def test_timing_bonus_pays_most_for_a_centred_300():
     """Inside the 300 window a press exactly on time earns timing_bonus more, falling linearly to 0 at its edge."""
-    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False)
+    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, aim_bonus=0.0)
     md = MapData(parse_osu(_one_object_map("256,192,2000,1,0\n256,192,4000,1,0")), cfg)
 
     def hit_reward(dt: float) -> tuple[float, int]:
@@ -980,7 +1004,7 @@ def test_timing_bonus_pays_most_for_a_centred_300():
     assert np.isclose(edge, cfg.r300)
     hundred, n = hit_reward(md.w300 + 1.0)
     assert n == 0 and np.isclose(hundred, cfg.r100)  # no bonus outside the 300 window
-    off = EnvConfig(aim_shaping=0.0, skip_breaks=False, timing_bonus=0.0)
+    off = EnvConfig(aim_shaping=0.0, skip_breaks=False, timing_bonus=0.0, aim_bonus=0.0)
     env = OsuEnv(MapData(parse_osu(_one_object_map("256,192,2000,1,0")), off), off)
     env.reset(mode="full")
     assert np.isclose(env._judge_head(0, 0.0), off.r300)

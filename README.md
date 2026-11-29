@@ -21,9 +21,9 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
 
 <!--
   Both previews show the same play: Unknown Brain - Kuyenda [decently hard] (5.23 stars), 68.5-76.9 s, played by
-  round 4 (checkpoints/round4_0-7star/preview.pt). The map is one of round 4's validation maps: it never trained on it.
-    python osuai/cli.py render maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --gif --start-ms 68500 --seconds 8.4 --upscale 4 --checkpoint checkpoints/round4_0-7star/preview.pt --out docs/preview-agent.gif
-    python osuai/cli.py rollout maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --checkpoint checkpoints/round4_0-7star/preview.pt
+  round 4 (experiments/btr-96px-24x18/round4_0-7star/preview.pt). The map is one of round 4's validation maps: it never trained on it.
+    python osuai/cli.py render maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --gif --start-ms 68500 --seconds 8.4 --upscale 4 --checkpoint experiments/btr-96px-24x18/round4_0-7star/preview.pt --out docs/preview-agent.gif
+    python osuai/cli.py rollout maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --checkpoint experiments/btr-96px-24x18/round4_0-7star/preview.pt
   Import out/17637eaba7c9268ed0e5b78460bdfe29/dqn.osr into osu!lazer and record 1:08.5-1:16.9 as docs/preview-lazer.gif.
 -->
 
@@ -66,6 +66,7 @@ Accuracy on **held-out validation maps** the agent never trained on, with no exp
 | 5     | all  | 99.5%               | 105 | every map up to 11★; 10 of 40 validation maps at 100%              |
 | 6     | 5★+  | 99.7%               | 103 | hard maps only: 6–7★ maps 99.0% → 99.7%, 7★+ maps 98.0% → 99.0%    |
 | 7     | all  | 99.6%               | 101 | early-arrival cost; on par with round 6, easy maps back to 99.9%   |
+| 8     | all  | 99.5%               | 79  | learning rate decayed to 1e-5: tightest timing, but more misses    |
 
 ## Contents
 
@@ -90,7 +91,7 @@ Accuracy on **held-out validation maps** the agent never trained on, with no exp
 | Replay judge     | `osuai/judge.py`  | Scores a replay the way osu!lazer does (see [`judge`](docs/cli.md#judge--score-a-replay)), plus star rating and PP via rosu-pp.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
 - **What it sees:** a $`96 \times 76`$ px grayscale frame (every pixel goes into the network) with approach circles, hit circles, slider bodies, the slider ball and follow circle, spinners, the cursor and a K1/K2 key overlay.
-- **What it does:** 30 times per second it picks **where to aim**, one cell of a $`24 \times 18`$ grid over the playfield, and a key state: no key, K1, K2, or K1/K2 pressed half a decision (17 ms) late. The cursor glides toward that cell at up to 8,000 osu!px/s. Alternating K1/K2 lets it tap on every decision (up to 30 taps/s), like a player streaming.
+- **What it does:** 30 times per second it picks **where to aim**, one cell of a $`24 \times 18`$ grid over the playfield, and a key state: no key, K1, K2, or K1/K2 pressed half a decision (17 ms) late. The cursor glides toward that cell at up to 12,000 osu!px/s. Alternating K1/K2 lets it tap on every decision (up to 30 taps/s), like a player streaming.
 - **What it learns from:** the game's own judgements (300/100/50/miss, slider ticks and ends, spinner rotation), plus a few shaping terms that make aiming and sliders easier to learn (see the reward below).
 - **How it trains:** in rounds on real maps (and optionally synthetic ones made at any star rating), raising the star rating as it improves.
 
@@ -102,6 +103,7 @@ Mostly positive, like an Atari score:
 | ------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 300 / 100 / 50 (circles, slider heads, spinners)                                                                          | $`+1.0`$ / $`+0.33`$ / $`+0.17`$                                                                                                                                      |
 | 300 on a circle or slider head, by timing                                                                                 | up to $`+0.2`$ more: $`0.2 \cdot \max\left(0,\ 1 - \lvert \Delta t \rvert / w_{300}\right)`$, where $`\Delta t`$ is the hit error and $`w_{300}`$ half the 300 window |
+| hit on a circle or slider head, by aim                                                                                    | up to $`+0.1`$ more: $`0.1 \cdot \max\left(0,\ 1 - d / r\right)`$, $`d`$ = cursor distance from the circle's centre at the press, $`r`$ = its radius                  |
 | miss                                                                                                                      | $`-0.1`$                                                                                                                                                              |
 | slider tick or repeat hit / missed                                                                                        | $`+0.1`$ / $`-0.02`$                                                                                                                                                  |
 | slider end hit                                                                                                            | $`+0.5`$                                                                                                                                                              |
