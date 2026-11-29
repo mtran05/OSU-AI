@@ -759,13 +759,13 @@ def latest_round_dir(root: str | Path = "checkpoints") -> Path:
 
 
 # ---------------------------------------------------------------------------------------------- acting
-@torch.no_grad()
 def _autocast(device: torch.device | str):
     """bf16 mixed precision on a GPU (about twice as fast for the residual encoder); a no-op on the CPU."""
     dev = torch.device(device)
     return torch.autocast("cuda", dtype=torch.bfloat16) if dev.type == "cuda" else contextlib.nullcontext()
 
 
+@torch.no_grad()
 def greedy_actions(net: QNetwork, stacks: np.ndarray, device: torch.device) -> np.ndarray:
     with _autocast(device):
         return net.q_values(torch.from_numpy(stacks).to(device, non_blocking=True)).float().argmax(dim=1).cpu().numpy()
@@ -888,6 +888,7 @@ def train_dqn(
             opt.load_state_dict(resume.opt_state)
             for g in opt.param_groups:
                 g["lr"] = cfg.lr
+                g["eps"] = cfg.adam_eps
         log(f"[dqn] resumed from round {round_no - 1} at {base_step:,} total steps -> starting round {round_no}")
     target.load_state_dict(online.state_dict())
     target.eval()
