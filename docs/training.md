@@ -51,18 +51,20 @@ The frame size (`--width`), tick rate (`--hz`), decision rate (`--action-repeat`
 ### Aim grid (`--grid`, `--width`)
 Each cell is a spot the agent can aim at; the cursor glides to its centre. Finer cells aim more precisely (the worst-case error is half a cell diagonal, $`\tfrac{1}{2}\sqrt{w^2 + h^2}`$ for a $`w \times h`$ cell) but give more actions to learn: the network outputs one value per cell and key state (5 by default).
 
-| `--grid` | Cell size | Worst-case aim error | Actions | Needs `--width` |
-| -------- | --------- | -------------------- | ------- | --------------- |
-| `16x12`  | 32 osu!px | ~23 px               | 960     | 64 or more      |
-| `24x18`  | 21 osu!px | ~15 px               | 2,160   | 96 or more      |
-| `32x24`  | 16 osu!px | ~11 px               | 3,840   | 128 or more     |
-| `48x36`  | 11 osu!px | ~8 px                | 8,640   | 192 or more     |
+| `--grid`          | Cell size | Worst-case aim error | Actions | Needs `--width`       |
+| ----------------- | --------- | -------------------- | ------- | --------------------- |
+| `16x12`           | 32 osu!px | ~23 px               | 960     | 64 or more            |
+| `24x18`           | 21 osu!px | ~15 px               | 2,160   | 96 or more            |
+| `32x24` (default) | 16 osu!px | ~11 px               | 3,840   | 128 or more           |
+| `48x36`           | 11 osu!px | ~8 px                | 8,640   | 192 or more           |
 
-The network reads every pixel of the frame, then halves the resolution twice, packing the detail into more channels. Its output map, one value per cell and key state, is therefore a quarter of the frame's width: about $`4 \times 4`$ frame pixels per cell. A grid finer than about `--width`/4 columns would only repeat values across neighbouring cells, so `train` refuses it and names the width that fits. This limits where the agent can aim, not what it can see. A wider frame costs more compute per step and more replay-buffer RAM (about 7.3 GB at width 96, 13 GB at 128 with the default 1,000,000-transition buffer).
+The network reads every pixel of the frame, then halves the resolution twice, packing the detail into more channels. Its output map, one value per cell and key state, is therefore a quarter of the frame's width: about $`4 \times 4`$ frame pixels per cell. A grid finer than about `--width`/4 columns would only repeat values across neighbouring cells, so `train` refuses it and names the width that fits. This limits where the agent can aim, not what it can see. A wider frame costs more compute per step and more replay-buffer RAM (about 7.3 GB at width 96, 12.8 GB at the default 128 with the default 1,000,000-transition buffer).
+
+The defaults were `24x18` at width 96 up to round 8. At that grid a round 7 agent missed notes by pressing while resting one cell off them (1.00–1.04 radii from the centre), and a round 1 at `32x24`, width 128 and 8 frames learned faster and scored higher on every star band: 99.9% on its 0–3★ validation maps against 99.1%, and 89.0% on all 63 held-out maps against 78.8%.
 
 ```powershell
-# Finer aim for small circles (high CS): 32x24 cells on a 128-pixel-wide frame
-python osuai/cli.py train --max-stars 3 --grid 32x24 --width 128
+# Coarser and cheaper: 24x18 cells on a 96-pixel-wide frame (the settings of rounds 1-8)
+python osuai/cli.py train --max-stars 3 --grid 24x18 --width 96
 ```
 
 
@@ -76,11 +78,11 @@ python osuai/cli.py train --max-stars 3 --no-late-press
 
 
 ### Frame history (`--frame-stack`)
-A single frame shows where things are, and the difference between stacked frames shows motion: the cursor's velocity, slider balls and how fast approach circles are closing. The history spans `--frame-stack` decisions, so 4 frames cover 133 ms at 30 decisions/s. More frames give a longer view of motion at a small cost in network compute. The replay-buffer RAM does not change, since the buffer stores single frames and rebuilds stacks when sampling.
+A single frame shows where things are, and the difference between stacked frames shows motion: the cursor's velocity, slider balls and how fast approach circles are closing. The history spans `--frame-stack` decisions, so the default 8 frames cover 267 ms at 30 decisions/s (4 frames, the default up to round 8, 133 ms). More frames give a longer view of motion at a small cost in network compute. The replay-buffer RAM does not change, since the buffer stores single frames and rebuilds stacks when sampling.
 
 ```powershell
-# 8 frames: the last 267 ms
-python osuai/cli.py train --max-stars 3 --frame-stack 8
+# 4 frames: the last 133 ms
+python osuai/cli.py train --max-stars 3 --frame-stack 4
 ```
 
 

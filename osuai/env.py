@@ -48,10 +48,12 @@ PLAYFIELD_DIAG = math.hypot(PLAYFIELD_W, PLAYFIELD_H)
 class EnvConfig:
     hz: float = 60.0  # simulation ticks per second of map time (judgement + replay frame rate)
     action_repeat: int = 2  # ticks per agent decision (decision rate = hz / action_repeat = 30 Hz)
-    width: int = 96  # rendered playfield width in pixels (height follows 4:3, plus HUD rows)
+    # 128 px and a 32x24 grid replaced 96 px and 24x18: a round 7 agent at 96 px missed notes by resting one aim cell
+    # (1.00-1.04 radii) off them, and the new round 1 learns faster and scores higher on every star band
+    width: int = 128  # rendered playfield width in pixels (height follows 4:3, plus HUD rows)
     hud_rows: int = 4
-    grid_w: int = 24  # aim grid columns over the playfield (cells are 512/24 = 21.3 osu!px wide)
-    grid_h: int = 18  # aim grid rows (384/18 = 21.3 osu!px tall)
+    grid_w: int = 32  # aim grid columns over the playfield (cells are 512/32 = 16 osu!px wide)
+    grid_h: int = 24  # aim grid rows (384/24 = 16 osu!px tall)
     late_press: bool = False  # add "K1 late" / "K2 late": the key goes down at the decision's middle tick, not its first
     # cursor speed cap in osu!px per second (11* maps average up to ~6300 px/s on jumps; fast players peak above 10,000).
     # At 8000 (133 px per tick) a round 7 agent's key often went down a tick before the cursor reached the note on a

@@ -9,7 +9,7 @@
 [![osu!lazer](https://img.shields.io/badge/osu!lazer-replays-FF66AA)](https://osu.ppy.sh/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-It never sees object coordinates or timings: its only input is a few frames of a **$`96 \times 76`$ grayscale playfield**.<br>
+It never sees object coordinates or timings: its only input is a few frames of a **$`128 \times 100`$ grayscale playfield**.<br>
 It trains with **Beyond The Rainbow (BTR)**, a modern successor of DeepMind's Atari DQN,<br>
 and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
 
@@ -37,7 +37,7 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
     <td><img src="docs/preview-lazer.gif" alt="The agent's replay, played back in osu!lazer" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><sub>The simulated 96×76 frames it plays from (upscaled): approach circles, sliders, a spinner, the cursor and the K1/K2 overlay</sub></td>
+    <td align="center"><sub>The simulated 96×76 frames round 4 plays from (upscaled): approach circles, sliders, a spinner, the cursor and the K1/K2 overlay</sub></td>
     <td align="center"><sub>The replay it wrote, imported into osu!lazer</sub></td>
   </tr>
 </table>
@@ -48,7 +48,7 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
 
 ## Highlights
 
-- **Pixels in, cursor and keys out.** 30 times a second the agent picks one of 2,160 actions: a cell of a $`24 \times 18`$ aim grid and a key state (none, K1, K2, or K1/K2 half a decision late, for presses on a 17 ms grid).
+- **Pixels in, cursor and keys out.** 30 times a second the agent picks one of 3,840 actions: a cell of a $`32 \times 24`$ aim grid and a key state (none, K1, K2, or K1/K2 half a decision late, for presses on a 17 ms grid).
 - **Beyond The Rainbow.** An IMPALA residual encoder with spectral normalization, an implicit-quantile (IQN) head, Munchausen targets, dueling streams, noisy layers and prioritized replay, kept fully convolutional so every aim cell has its own value.
 - **Judged by osu!lazer's rules.** A fast simulator/environment judges every tick with lazer's hit windows, note lock, slider tracking and spinner rules. There's also a separate replay judge that scores `.osr` files the way lazer does, with star rating and PP from rosu-pp.
 - **Built to grow.** Training runs in rounds of rising star ratings, with held-out validation maps that the agent never trains on, so every score below is on maps it has never seen.
@@ -57,16 +57,9 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
 
 Accuracy on **held-out validation maps** the agent never trained on, with no exploration (lazer accuracy; $`\mathrm{UR} = 10\,\sigma_{\Delta t}`$, ten times the standard deviation of hit errors in ms).
 
-| Round | Maps | Validation accuracy | UR  | What changed                                                       |
-| ----- | ---- | ------------------- | --- | ------------------------------------------------------------------ |
-| 1     | 0–3★ | 99.0%               | 175 | first BTR round (99.6% on its training maps)                       |
-| 2     | 0–5★ | 97.6%               | 162 | harder maps                                                        |
-| 3     | 0–5★ | 99.2%               | 130 | timing bonus, costly key switches, no random actions               |
-| 4     | 0–7★ | 99.4%               | 102 | harder maps; all 186 spinners on 0–3★ maps cleared (300s)          |
-| 5     | all  | 99.5%               | 105 | every map up to 11★; 10 of 40 validation maps at 100%              |
-| 6     | 5★+  | 99.7%               | 103 | hard maps only: 6–7★ maps 99.0% → 99.7%, 7★+ maps 98.0% → 99.0%    |
-| 7     | all  | 99.6%               | 101 | early-arrival cost; on par with round 6, easy maps back to 99.9%   |
-| 8     | all  | 99.5%               | 79  | learning rate decayed to 1e-5: tightest timing, but more misses    |
+| Round | Maps | Validation accuracy | UR  | What changed                                                                                    |
+| ----- | ---- | ------------------- | --- | ----------------------------------------------------------------------------------------------- |
+| 1     | 0–3★ | 99.9%               | 112 | first round; full combos on 6 of 9 validation maps, 89.0% on held-out maps of every star rating |
 
 ## Contents
 
@@ -87,11 +80,11 @@ Accuracy on **held-out validation maps** the agent never trained on, with no exp
 | ---------------- | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Frame simulator  | `osuai/render.py` | Draws the playfield in grayscale. The cursor is the brightest pixel. Approach circles shrink over the AR preempt. Objects fade in. The slider follow circle appears while a slider is tracked. A spinner fills its whole area, brightening as the required spins are reached, with a ring shrinking over its duration and a line from its centre that turns with the rotation that counts, so it only moves while a key is held. A HUD strip at the bottom shows the K1/K2 overlay.                                                                                                                                                                                                                                                                                                                                                                                                   |
 | Game environment | `osuai/env.py`    | Simulates the game at 60 ticks/s of map time and judges online with osu!lazer's rules: its hit windows and note lock, a miss window for early presses (so spam-clicking is punished), slider heads timed like circles, slider ticks, repeats and ends, and spinner rotation. The agent decides every 2 ticks (30 Hz, like the Atari DQN's frame skip). Between decisions the cursor moves straight toward the chosen cell at up to the speed cap, so a nearby cell is reached in the first tick and a far one can take both. Its judging is a fast version of the replay judge, so **scores agree closely but not exactly**.                                                                                                                                                                                                                                                          |
-| Agent            | `osuai/dqn.py`    | **Beyond The Rainbow** (BTR, Clark et al. 2024) with **spatial actions** (like DeepMind's StarCraft II agents): a fully convolutional network outputs one value per (grid cell, key state): $`24 \times 18`$ cells $`\times`$ {none, K1, K2, K1 late, K2 late} $`= 2{,}160`$ actions. From BTR: an IMPALA residual encoder with spectral normalization, an implicit quantile (IQN) head that predicts the spread of returns, Munchausen targets, a dueling value/advantage split, noisy layers for exploration, prioritized replay and 3-step returns, plus the target network and stacked frames (4 by default, `--frame-stack`) of DeepMind's Atari DQN. Unlike BTR, the features are not pooled to $`6 \times 6`$ for a fully connected head, so every aim cell keeps its own output. A short horizon ($`\gamma = 0.9`$ per decision) suits the game due to its fast-paced nature. |
+| Agent            | `osuai/dqn.py`    | **Beyond The Rainbow** (BTR, Clark et al. 2024) with **spatial actions** (like DeepMind's StarCraft II agents): a fully convolutional network outputs one value per (grid cell, key state): $`32 \times 24`$ cells $`\times`$ {none, K1, K2, K1 late, K2 late} $`= 3{,}840`$ actions. From BTR: an IMPALA residual encoder with spectral normalization, an implicit quantile (IQN) head that predicts the spread of returns, Munchausen targets, a dueling value/advantage split, noisy layers for exploration, prioritized replay and 3-step returns, plus the target network and stacked frames (8 by default, `--frame-stack`) of DeepMind's Atari DQN. Unlike BTR, the features are not pooled to $`6 \times 6`$ for a fully connected head, so every aim cell keeps its own output. A short horizon ($`\gamma = 0.9`$ per decision) suits the game due to its fast-paced nature. |
 | Replay judge     | `osuai/judge.py`  | Scores a replay the way osu!lazer does (see [`judge`](docs/cli.md#judge--score-a-replay)), plus star rating and PP via rosu-pp.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                  |
 
-- **What it sees:** a $`96 \times 76`$ px grayscale frame (every pixel goes into the network) with approach circles, hit circles, slider bodies, the slider ball and follow circle, spinners, the cursor and a K1/K2 key overlay.
-- **What it does:** 30 times per second it picks **where to aim**, one cell of a $`24 \times 18`$ grid over the playfield, and a key state: no key, K1, K2, or K1/K2 pressed half a decision (17 ms) late. The cursor glides toward that cell at up to 12,000 osu!px/s. Alternating K1/K2 lets it tap on every decision (up to 30 taps/s), like a player streaming.
+- **What it sees:** a $`128 \times 100`$ px grayscale frame (every pixel goes into the network) with approach circles, hit circles, slider bodies, the slider ball and follow circle, spinners, the cursor and a K1/K2 key overlay.
+- **What it does:** 30 times per second it picks **where to aim**, one cell of a $`32 \times 24`$ grid over the playfield, and a key state: no key, K1, K2, or K1/K2 pressed half a decision (17 ms) late. The cursor glides toward that cell at up to 12,000 osu!px/s. Alternating K1/K2 lets it tap on every decision (up to 30 taps/s), like a player streaming.
 - **What it learns from:** the game's own judgements (300/100/50/miss, slider ticks and ends, spinner rotation), plus a few shaping terms that make aiming and sliders easier to learn (see the reward below).
 - **How it trains:** in rounds on real maps (and optionally synthetic ones made at any star rating), raising the star rating as it improves.
 
@@ -139,7 +132,7 @@ Why each shaping term exists, and how training episodes and map splits work: [de
 pip install -r requirements.txt
 ```
 
-The default training settings favour what the agent learns over training speed: a round 1 takes about 15 hours on an NVIDIA A10 and several times longer on a laptop GPU. `--channels 64 --depth 3` and a lower `--replay-ratio` train faster.
+The default training settings favour what the agent learns over training speed: a round 1 takes about 27 hours on an NVIDIA A10 and several times longer on a laptop GPU. `--channels 64 --depth 3` and a lower `--replay-ratio` train faster.
 
 ### Quick start
 

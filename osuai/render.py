@@ -48,7 +48,7 @@ SPINNER_MIN_R = 16.0
 
 @dataclass(frozen=True, slots=True)
 class RenderConfig:
-    width: int = 96  # playfield width in pixels; height follows the 4:3 playfield
+    width: int = 128  # playfield width in pixels; height follows the 4:3 playfield
     hud_rows: int = 4
 
     @property
