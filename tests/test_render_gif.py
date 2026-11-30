@@ -121,18 +121,45 @@ def _render(tmp_path: Path, *extra: str, capsys) -> dict:
     return json.loads(capsys.readouterr().out)
 
 
-def test_render_gif_length_is_capped_at_song_end(tmp_path: Path, capsys):
+def test_render_gif_length_is_capped_at_song_end(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # no trained round here: map-only frames use the default settings
     out = tmp_path / "x.gif"
     info = _render(tmp_path, "--seconds", "2", "--fps", "20", "--out", str(out), capsys=capsys)
     assert info["frames"] == 41 and info["fps"] == 20.0 and not info["capped_at_song_end"]
     frames, _, _ = _decode_gif(out)
-    assert frames[0].shape == (76, 96)
+    assert frames[0].shape == (100, 128)
 
     full = _render(tmp_path, "--seconds", "full", "--out", str(tmp_path / "full.gif"), capsys=capsys)
     capped = _render(tmp_path, "--seconds", "999", "--out", str(tmp_path / "cap.gif"), capsys=capsys)
     assert capped["capped_at_song_end"] and not full["capped_at_song_end"]
     assert capped["frames"] == full["frames"]
     assert abs(full["seconds"] - full["song_seconds_from_start"]) < 0.1
+
+
+def test_render_uses_the_models_training_settings(tmp_path: Path, capsys, monkeypatch):
+    monkeypatch.chdir(tmp_path)  # round folders go to ./checkpoints
+    map_file = tmp_path / "m.osu"
+    map_file.write_text(COMPLEX_MAP, encoding="utf-8")
+    manifest = tmp_path / "manifest.json"
+    manifest.write_text(json.dumps({"maps": [{"path": str(map_file), "star_rating": 3.0}]}), encoding="utf-8")
+    # a round trained at the old 96 px / 24x18 / 4 frames, not the defaults
+    assert main(["train", "--maps", str(manifest), "--val-ratio", "0", "--envs", "2", "--buffer", "1000", "--batch-size", "8",
+                 "--learning-starts", "100", "--eval-interval", "200", "--log-interval", "200", "--steps", "200",
+                 "--width", "96", "--grid", "24x18", "--frame-stack", "4", "--channels", "16", "--depth", "1"]) == 0
+    round_dir = next((tmp_path / "checkpoints").iterdir())
+    capsys.readouterr()
+
+    def frame_shape(*extra: str) -> tuple[int, ...]:
+        out = tmp_path / "f.gif"
+        assert main(["render", str(map_file), "--gif", "--seconds", "1", "--upscale", "1", "--out", str(out), *extra]) == 0
+        capsys.readouterr()
+        return _decode_gif(out)[0][0].shape
+
+    assert frame_shape("--checkpoint", str(round_dir)) == (76, 96)  # the agent plays with its own settings
+    assert frame_shape() == (76, 96)  # map only: the newest round's settings
+    assert frame_shape("--width", "128") == (100, 128)  # unless told otherwise
+    with pytest.raises(ValueError, match="--width 128 differs"):
+        main(["render", str(map_file), "--gif", "--checkpoint", str(round_dir), "--width", "128"])
 
 
 def test_render_gif_rejects_bad_seconds(tmp_path: Path):

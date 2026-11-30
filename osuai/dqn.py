@@ -476,11 +476,11 @@ class ReplayBuffer:
 @dataclass(slots=True)
 class DQNConfig:
     # Defaults favour what the agent learns over training speed: they are sized for a dedicated GPU
-    # (an NVIDIA A10 runs a round 1 in about 15 hours)
+    # (an NVIDIA A10 runs a round 1 in about 27 hours)
     total_steps: int = 3_000_000  # environment transitions (summed over parallel envs)
     n_envs: int = 32  # more games at once: less correlated data, and the simulation is cheap next to the updates
-    frame_stack: int = 4
-    buffer_size: int = 1_000_000  # as in BTR; about 7.3 GB of frames
+    frame_stack: int = 8  # the last 267 ms at 30 decisions/s (4 before the 128 px round 1)
+    buffer_size: int = 1_000_000  # as in BTR; about 12.8 GB of 128 px frames
     batch_size: int = 256
     lr: float = 1e-4
     # with a value, the learning rate follows a cosine from lr down to lr_end over the round (None: constant). For a

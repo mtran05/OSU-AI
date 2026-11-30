@@ -139,9 +139,11 @@ def test_custom_aim_grid():
     for bad in ("", "a", "0x5", "1x2x3"):
         with pytest.raises(ValueError):
             _parse_grid(bad)
-    # the default grid is exactly the network's feature map at width 96; finer grids need a wider frame
-    assert QNetwork.max_grid(EnvConfig().obs_shape, EnvConfig().render.field_height) == (18, 24)
+    # the default grid (32x24) is exactly the network's feature map at the default width 128; 24x18 is at width 96
+    assert QNetwork.max_grid(EnvConfig().obs_shape, EnvConfig().render.field_height) == (24, 32)
+    assert QNetwork.max_grid(EnvConfig(width=96).obs_shape, EnvConfig(width=96).render.field_height) == (18, 24)
     _check_grid(16, 12, 96, 4)
+    _check_grid(24, 18, 96, 4)
     with pytest.raises(ValueError, match="--width 128"):
         _check_grid(32, 24, 96, 4)
     _check_grid(32, 24, 128, 4)
@@ -386,7 +388,7 @@ def test_cli_curriculum_round_folders(tmp_path: Path, capsys, monkeypatch):
     with pytest.raises(ValueError, match="folder"):
         main(["train", *common, "--steps", "50", "--out", str(tmp_path / "x.pt")])
     with pytest.raises(ValueError, match="--width"):
-        main(["train", *common, "--steps", "50", "--resume", str(r1), "--width", "128", "--out", str(tmp_path / "x")])
+        main(["train", *common, "--steps", "50", "--resume", str(r1), "--width", "96", "--out", str(tmp_path / "x")])
 
     # round-1 choices (history length, late presses, aim grid) are stored and kept by later rounds
     custom = tmp_path / "custom"
@@ -407,7 +409,7 @@ def test_cli_curriculum_round_folders(tmp_path: Path, capsys, monkeypatch):
     plain = tmp_path / "plain"
     assert main(["train", *common, "--steps", "200", "--no-late-press", "--out", str(plain)]) == 0
     ck = load_checkpoint(plain, device="cpu")
-    assert not ck.env_cfg.late_press and ck.net.n_actions == 24 * 18 * 3
+    assert not ck.env_cfg.late_press and ck.net.n_actions == 32 * 24 * 3
     with pytest.raises(ValueError, match="--late-press"):
         main(["train", *common, "--steps", "50", "--resume", str(plain), "--late-press", "--out", str(tmp_path / "x")])
     # one tick per decision has no middle tick: off by default, an error when asked for

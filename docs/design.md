@@ -29,7 +29,7 @@ The slider and key terms are not potential-based. They do change the best policy
 >
 > | Demand        | Hardest maps                       | Design                                                                  |
 > | ------------- | ---------------------------------- | ----------------------------------------------------------------------- |
-> | Aim precision | circle radius 34–36 px             | grid cells 21 px, worst-case error ~15 px (finer with `--grid`)         |
+> | Aim precision | circle radius 34–36 px             | grid cells 16 px, worst-case error ~11 px (finer with `--grid`)         |
 > | Cursor speed  | up to ~6,300 px/s                  | cap 12,000 px/s                                                         |
 > | Tap rate      | up to 20 taps/s                    | up to 30 taps/s by alternating K1/K2                                    |
 > | Timing        | 300 window $`\pm 23\text{–}25`$ ms | decisions every 33 ms, presses on a 17 ms grid: best press within ~8 ms |

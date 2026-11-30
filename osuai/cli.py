@@ -696,15 +696,28 @@ def cmd_render(args: argparse.Namespace) -> int:
     from osuai.env import EnvConfig, MapData, OsuEnv
     from osuai.render import GifWriter, contact_sheet, write_png
 
+    from osuai.dqn import greedy_actions, latest_round_dir, load_checkpoint
+
     bm = parse_osu(args.map, mods=args.mods)
     agent = None
     if args.checkpoint:
-        from osuai.dqn import greedy_actions, load_checkpoint
-
+        # the agent plays exactly as it trained: its frame size and rate are part of the network
         agent = load_checkpoint(args.checkpoint)
         env_cfg = agent.env_cfg
+        for flag, val, ck_val in (("--width", args.width, env_cfg.width), ("--hz", args.hz, env_cfg.hz)):
+            if val is not None and float(val) != float(ck_val):
+                raise ValueError(f"{flag} {val} differs from the checkpoint ({ck_val}); the agent can only play with its training settings")
+        print(f"[render] {args.checkpoint} plays with its training settings: width {env_cfg.width}, {env_cfg.hz:g} Hz", file=sys.stderr, flush=True)
     else:
-        env_cfg = EnvConfig(width=args.width, hz=args.hz)
+        # map only: show the frames the newest trained round sees, unless --width / --hz say otherwise
+        try:
+            newest = latest_round_dir()
+            env_cfg, source = load_checkpoint(newest, device="cpu").env_cfg, f"the training settings of {newest.as_posix()}"
+        except FileNotFoundError:
+            env_cfg, source = EnvConfig(), "the default settings (no trained round in checkpoints/)"
+        overrides = {k: v for k, v in (("width", args.width), ("hz", args.hz)) if v is not None}
+        env_cfg = EnvConfig.from_dict({**env_cfg.to_dict(), **overrides})
+        print(f"[render] map only, with {source}{' and ' + str(overrides) if overrides else ''}: width {env_cfg.width}, {env_cfg.hz:g} Hz", file=sys.stderr, flush=True)
     # Previews follow the song in real time, breaks included (only training fast-forwards through breaks)
     env_cfg = EnvConfig.from_dict({**env_cfg.to_dict(), "skip_breaks": False})
     md = MapData(bm, env_cfg)
@@ -788,7 +801,7 @@ def cmd_render(args: argparse.Namespace) -> int:
                 n += 1
                 next_cap += frame_ms
                 if n % 1000 == 0:
-                    print(f"[render] {n} frames ({(clock['t'] - start_ms) / 1000.0:.1f}s)", flush=True)
+                    print(f"[render] {n} frames ({(clock['t'] - start_ms) / 1000.0:.1f}s)", file=sys.stderr, flush=True)  # stdout stays JSON
             if clock["t"] >= end_ms - 1e-6:
                 break
             if terminal:
@@ -868,7 +881,7 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--resume", default=None, help="Continue from a previous round: its folder (uses last.pt) or a .pt file such as <folder>/best.pt")
     p_tr.add_argument("--hz", type=float, default=None, help="Simulation ticks per second of map time (default 60; fixed when resuming)")
     p_tr.add_argument("--action-repeat", type=int, default=None, help="Ticks per agent decision: 2 = 30 decisions/s (default 2; fixed when resuming)")
-    p_tr.add_argument("--width", type=int, default=None, help="Rendered playfield width in pixels, height follows 4:3 (default 96; fixed when resuming)")
+    p_tr.add_argument("--width", type=int, default=None, help="Rendered playfield width in pixels, height follows 4:3 (default 128; fixed when resuming)")
     p_tr.add_argument(
         "--channels", type=int, default=None,
         help="Network width (default 128: about 2.1M parameters with depth 4; 64 has about a quarter as many). "
@@ -879,7 +892,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Layers after the two downsampling ones, each reaching twice as far (default 4: a cell sees about 128 frame "
         "pixels around it, the whole playfield width; 3: about 64). Round 1 only, kept when resuming",
     )
-    p_tr.add_argument("--frame-stack", type=int, default=None, help="Frames of history the network sees: 4 at 30 decisions/s = the last 133 ms (default 4; round 1 only, kept when resuming)")
+    p_tr.add_argument("--frame-stack", type=int, default=None, help="Frames of history the network sees: 8 at 30 decisions/s = the last 267 ms (default 8; round 1 only, kept when resuming)")
     p_tr.add_argument(
         "--late-press",
         action=argparse.BooleanOptionalAction,
@@ -887,7 +900,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="K1/K2 'late' keys that press at the decision's middle tick, for presses on a 1-tick grid while deciding at 30 Hz "
         "(on by default; --no-late-press keeps 3 key states; round 1 only, kept when resuming)",
     )
-    p_tr.add_argument("--grid", default=None, help="Aim grid as COLSxROWS, e.g. 16x12 (coarser) or 32x24 (finer, needs --width 128); one number = columns, rows follow 4:3 (default 24x18; fixed when resuming)")
+    p_tr.add_argument("--grid", default=None, help="Aim grid as COLSxROWS, e.g. 24x18 (coarser, works from --width 96) or 16x12; one number = columns, rows follow 4:3 (default 32x24, needs --width 128 or more; fixed when resuming)")
     p_tr.add_argument("--episode-seconds", type=float, default=30.0, help="Length of each random training window")
     p_tr.add_argument("--aim-shaping", type=float, default=0.5, help="Potential-based aim shaping weight (0 = pure game reward)")
     p_tr.add_argument(
@@ -1058,8 +1071,8 @@ def build_parser() -> argparse.ArgumentParser:
     p_rn.add_argument("--every", type=int, default=2, help="Capture every N-th simulation step (PNG only)")
     p_rn.add_argument("--cols", type=int, default=4, help="Columns in the contact sheet")
     p_rn.add_argument("--upscale", type=int, default=None, help="Nearest-neighbour upscale factor (default: 4 for PNG, 3 for GIF)")
-    p_rn.add_argument("--width", type=int, default=96, help="Playfield width in pixels (ignored with --checkpoint)")
-    p_rn.add_argument("--hz", type=float, default=60.0, help="Simulation rate (ignored with --checkpoint)")
+    p_rn.add_argument("--width", type=int, default=None, help="Playfield width in pixels (default: the model's: the checkpoint's, or without one the newest round's; fixed with --checkpoint)")
+    p_rn.add_argument("--hz", type=float, default=None, help="Simulation rate (default: the model's, as for --width; fixed with --checkpoint)")
     p_rn.add_argument("--gif", action="store_true", help="Write an animated GIF instead of a PNG contact sheet")
     p_rn.add_argument("--seconds", type=_parse_seconds, default=10.0, help="GIF length in seconds from --start-ms, capped at the end of the map; 'full' = whole song (default: 10)")
     p_rn.add_argument("--fps", type=float, default=30.0, help="GIF frame rate (max 50)")
