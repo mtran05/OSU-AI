@@ -21,10 +21,13 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
 
 <!--
   Both previews show the same play: Unknown Brain - Kuyenda [decently hard] (5.23 stars), 68.5-76.9 s, played by
-  round 4 (experiments/btr-96px-24x18/round4_0-7star/preview.pt). The map is one of round 4's validation maps: it never trained on it.
-    python osuai/cli.py render maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --gif --start-ms 68500 --seconds 8.4 --upscale 4 --checkpoint experiments/btr-96px-24x18/round4_0-7star/preview.pt --out docs/preview-agent.gif
-    python osuai/cli.py rollout maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --checkpoint experiments/btr-96px-24x18/round4_0-7star/preview.pt
-  Import out/17637eaba7c9268ed0e5b78460bdfe29/dqn.osr into osu!lazer and record 1:08.5-1:16.9 as docs/preview-lazer.gif.
+  round 2 (checkpoints/round2_0-7star/best.pt, 128 px frames, 32x24 grid, 8 frames). The map is one of round 2's validation
+  maps: it never trained on it. The whole map scores 100% (full combo, 827/827).
+    python osuai/cli.py render maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --gif --start-ms 68500 --seconds 8.4 --upscale 4 --checkpoint checkpoints/round2_0-7star --out out/preview/preview-agent.gif
+    python osuai/cli.py rollout maps/imported/17637eaba7c9268ed0e5b78460bdfe29.osu --checkpoint checkpoints/round2_0-7star
+  Import out/17637eaba7c9268ed0e5b78460bdfe29/dqn.osr into osu!lazer and record 1:08.5-1:16.9 (1920x1080, game area 1725x1080).
+  Both GIFs are then 640x400, 252 frames at 30 fps, every frame stored whole: the agent's 512x400 frames padded with black
+  on both sides, the lazer recording cropped to its game area and scaled down.
 -->
 
 <table>
@@ -37,12 +40,12 @@ and writes **osu!lazer `.osr` replays** that lazer scores like any other play.
     <td><img src="docs/preview-lazer.gif" alt="The agent's replay, played back in osu!lazer" width="100%"></td>
   </tr>
   <tr>
-    <td align="center"><sub>The simulated 96×76 frames round 4 plays from (upscaled): approach circles, sliders, a spinner, the cursor and the K1/K2 overlay</sub></td>
+    <td align="center"><sub>The simulated 128×100 frames it plays from (upscaled): approach circles, sliders, a spinner, the cursor and the K1/K2 overlay</sub></td>
     <td align="center"><sub>The replay it wrote, imported into osu!lazer</sub></td>
   </tr>
 </table>
 
-<p align="center"><sub><b>Unknown Brain – Kuyenda [decently hard]</b> (5.23★, OD 6.2)</sub></p>
+<p align="center"><sub><b>Unknown Brain – Kuyenda [decently hard]</b> (5.23★, OD 6.2), played by round 2: 100% with a full combo, on a map it never trained on</sub></p>
 
 ---
 
@@ -60,6 +63,7 @@ Accuracy on **held-out validation maps** the agent never trained on, with no exp
 | Round | Maps | Validation accuracy | UR  | What changed                                                                                    |
 | ----- | ---- | ------------------- | --- | ----------------------------------------------------------------------------------------------- |
 | 1     | 0–3★ | 99.9%               | 112 | first round; full combos on 6 of 9 validation maps, 89.0% on held-out maps of every star rating |
+| 2     | 0–7★ | 99.6%               | 104 | harder maps; full combos on 38 of 61 validation maps, 98.1% on 7★+ maps it never trained on     |
 
 ## Contents
 
