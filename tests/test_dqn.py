@@ -77,6 +77,36 @@ def test_renderer_shows_objects_cursor_and_key_overlay():
     assert pressed[fh + 1 :, :].max() == 255  # key overlay lights up while a key is held
 
 
+def test_renderer_draws_the_earlier_circle_on_top():
+    from osuai.render import I_APPROACH, I_CIRCLE_BORDER, I_CIRCLE_FILL, FrameRenderer, RenderConfig
+
+    # two overlapping circles 100 ms apart, as in a stream: the first one hides the second one's border (osu!lazer's
+    # draw order), while the second one's approach circle stays above both
+    head = SIMPLE_MAP.split("[HitObjects]")[0]
+    bm = parse_osu(head + "[HitObjects]\n100,100,1000,1,0,0:0:0:0:\n120,100,1100,1,0,0:0:0:0:\n")
+    rend = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0))  # 1 pixel per osu!px
+    r = bm.difficulty.circle_radius
+    t = 900.0
+    frame = rend.render(t, None, None, False, False, [0, 1], np.array([True, True]))
+    def near(f, x):  # the brightest of the pixels around osu!px x on row 100 (pixel k covers osu!px k..k+1)
+        k = int(round(x - 0.5))
+        return int(f[100, k - 1 : k + 2].max())
+
+    assert near(frame, 120 - r) <= I_CIRCLE_FILL * 255 + 2  # its left border, inside the first circle: covered by its fill
+    assert near(frame, 120 + r) >= I_CIRCLE_BORDER * 255 - 8  # its right border is in the open
+    prog = (t - (1100 - rend.preempt)) / rend.preempt
+    for x in (120 + r * (1 + 3 * (1 - prog)), 120 - r * (1 + 3 * (1 - prog))):  # its approach circle, right and left
+        k = int(round(x - 0.5))  # pixel k covers osu!px k..k+1
+        assert frame[100, k - 1 : k + 2].max() >= 0.75 * I_APPROACH * 255  # on top of everything (1-px ring, anti-aliased)
+
+    # checkpoints saved before the setting keep the merged drawing they trained on (the brighter pixel wins)
+    assert EnvConfig().lazer_draw_order and not EnvConfig.from_dict({"width": 128}).lazer_draw_order
+    assert EnvConfig.from_dict(EnvConfig().to_dict()).lazer_draw_order
+    merged = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_draw_order=False))
+    old = merged.render(t, None, None, False, False, [0, 1], np.array([True, True]))
+    assert near(old, 120 - r) >= I_CIRCLE_BORDER * 255 - 8  # the second circle's border shows through
+
+
 def test_env_and_judge_agree_on_perfect_play():
     cfg = EnvConfig()
     bm = parse_osu(COMPLEX_MAP)

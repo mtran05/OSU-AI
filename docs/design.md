@@ -19,6 +19,10 @@ These terms make the hard parts visible sooner. With $`\gamma = 0.9`$ per decisi
 
 The slider and key terms are not potential-based. They do change the best policy, on purpose: they value keeping combo and a safety margin more than the game score alone does.
 
+## What the agent sees
+
+- **Overlapping objects:** the frame simulator draws them as osu!lazer does: an earlier object covers a later one, so in a stream or a stack the next note to hit is on top, and approach circles are drawn above every object. It used to merge overlapping objects by keeping the brighter pixel, so a stream's overlapping circles blurred into one shape and the agent couldn't tell which circle came next. A round 5 agent trained that way hit 2.3% of its stream notes 0.1–0.4 circle diameters apart late (a 100 or 50), against 0.1% in streams whose circles don't overlap. Those late hits came in chains, often the previous note late too, by close to a whole stream gap, while the cursor was already on the circle: it lost count of the taps, not its aim. The drawing is stored in each checkpoint (`lazer_draw_order` in its environment settings): checkpoints made before it existed keep the merged drawing they trained on.
+
 ## Episodes and map splits
 
 - **Training episodes** are random 30-second windows of random training maps, with the cursor starting at a random position. During training, breaks longer than 1 s are fast-forwarded once everything before them has been judged. When the agent plays a whole map (`rollout`, `bench`, `render`, and the evaluations during training), it plays through breaks in real time, so its replays cover the whole song.

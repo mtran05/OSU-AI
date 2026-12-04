@@ -343,7 +343,7 @@ python osuai/cli.py rollout --val-only --checkpoint checkpoints/round2_0-5star
 
 ## `render` — Preview what the agent sees
 
-Saves the simulated grayscale frames the agent sees as a PNG contact sheet, or with `--gif` as an animated GIF. With `--checkpoint`, a trained agent plays and its cursor and keys are shown. Without it, only the map is shown: objects appearing, approaching and disappearing, with no cursor. Previews run in real map time, breaks included. A GIF lasts `--seconds` from `--start-ms` and is capped at the end of the map; `--seconds full` renders the whole song.
+Saves the simulated grayscale frames the agent sees as a PNG contact sheet, or with `--gif` as an animated GIF. With `--checkpoint`, a trained agent plays and its cursor and keys are shown. Without it, only the map is shown: objects appearing, approaching and disappearing, with no cursor. Frames are drawn with the model's own settings: its frame size and rate, and how it draws overlapping objects (as lazer does, or merged for checkpoints made before that; see the [design notes](design.md#what-the-agent-sees)). Previews run in real map time, breaks included. A GIF lasts `--seconds` from `--start-ms` and is capped at the end of the map; `--seconds full` renders the whole song.
 
 ```powershell
 # Contact sheet of 16 frames of the map
