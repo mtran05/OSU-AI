@@ -247,7 +247,7 @@ def _result_row(res, bm: Beatmap) -> dict:
 def cmd_judge(args: argparse.Namespace) -> int:
     rep = decode_osr(args.replay)
     mods = args.mods if args.mods else rep.mods
-    bm = parse_osu(args.map, mods=mods)
+    bm = parse_osu(args.map, mods=mods, enable_stacking=True)  # stacked notes where osu!lazer puts them
     res = judge_replay(bm, rep.frames)
     print(json.dumps({"player": rep.player_name, **_result_row(res, bm)}, indent=2))
     return 0
@@ -285,7 +285,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     for entry in maps_list:
         raw_p = Path(entry["path"])
         mods = args.mods or entry.get("mods", ["NM"])
-        bm = parse_osu(raw_p, mods=mods)
+        bm = parse_osu(raw_p, mods=mods).with_stacking(agent.env_cfg.stacking)  # judged where the agent played
 
         frames = quantize_frames(_dqn_play(agent, bm))
         res = judge_replay(bm, frames)
@@ -660,7 +660,7 @@ def cmd_rollout(args: argparse.Namespace) -> int:
 
     results = []
     for mp in map_paths:
-        bm = parse_osu(mp, mods=args.mods)
+        bm = parse_osu(mp, mods=args.mods).with_stacking(agent.env_cfg.stacking)  # judged where the agent played
         frames = quantize_frames(_dqn_play(agent, bm))  # judge exactly what the .osr will contain
         res = judge_replay(bm, frames)
         out_path = _resolve_osr_out_path(mp, "dqn", args.out)

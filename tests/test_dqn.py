@@ -100,11 +100,49 @@ def test_renderer_draws_the_earlier_circle_on_top():
         assert frame[100, k - 1 : k + 2].max() >= 0.75 * I_APPROACH * 255  # on top of everything (1-px ring, anti-aliased)
 
     # checkpoints saved before the setting keep the merged drawing they trained on (the brighter pixel wins)
-    assert EnvConfig().lazer_draw_order and not EnvConfig.from_dict({"width": 128}).lazer_draw_order
-    assert EnvConfig.from_dict(EnvConfig().to_dict()).lazer_draw_order
-    merged = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_draw_order=False))
+    assert EnvConfig().lazer_drawing and not EnvConfig.from_dict({"width": 128}).lazer_drawing
+    assert EnvConfig.from_dict(EnvConfig().to_dict()).lazer_drawing
+    merged = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_drawing=False))
     old = merged.render(t, None, None, False, False, [0, 1], np.array([True, True]))
     assert near(old, 120 - r) >= I_CIRCLE_BORDER * 255 - 8  # the second circle's border shows through
+
+
+def test_approach_circle_fades_out_after_the_circle_time_as_in_lazer():
+    from osuai.render import APPROACH_FADE_OUT_MS, FrameRenderer, RenderConfig
+
+    head = SIMPLE_MAP.split("[HitObjects]")[0]
+    bm = parse_osu(head + "[HitObjects]\n200,150,1000,1,0,0:0:0:0:\n")
+    r = bm.difficulty.circle_radius
+
+    def border(lazer: bool, t: float) -> int:
+        # brightest pixel on the circle's border, where the approach circle lies once it has shrunk to the circle's size
+        rend = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_drawing=lazer))
+        f = rend.render(t, None, None, False, False, [0], np.array([True]))
+        k = int(round(200 + r - 0.5))
+        return int(f[150, k - 1 : k + 2].max())
+
+    # lazer: the ring reaches the circle's size at its time and fades out over 50 ms, brightening the border at first;
+    # the old drawing hid it at the circle's time, leaving the border alone
+    just_after = border(True, 1005)
+    assert just_after > border(True, 1000 + APPROACH_FADE_OUT_MS + 5) == border(False, 1005)
+    assert just_after >= 0.8 * 0.85 * 255
+
+
+def test_env_applies_stacking_as_set_and_keeps_it_off_for_older_checkpoints():
+    from tests.test_beatmap import MINIMAL_OSU
+
+    # three circles on one spot, 400 ms apart: osu! stacks them (AR 8, stack leniency 0.7)
+    stack_osu = MINIMAL_OSU.split("[HitObjects]")[0] + "[HitObjects]\n" + "".join(
+        f"100,100,{t},1,0,0:0:0:0:\n" for t in (1000, 1400, 1800))
+    plain = parse_osu(stack_osu)
+    md = MapData(plain, EnvConfig())  # new runs: stacked, as lazer draws and judges them
+    step = plain.difficulty.circle_radius / 10
+    assert md.bm.stacked and np.allclose(md.px, [100 - 2 * step, 100 - step, 100]) and np.allclose(md.py, md.px)
+    assert np.allclose(md.renderer.bm.objects[0].pos.x, md.px[0])  # drawn where it is judged
+    old = MapData(plain, EnvConfig.from_dict({"width": 128}))  # a checkpoint saved before the setting: no stacking
+    assert not old.bm.stacked and np.allclose(old.px, 100)
+    # the replay judge scores a perfect play at the stacked positions perfectly
+    assert judge_replay(md.bm, perfect_inputs(md.bm)).accuracy == 100.0
 
 
 def test_env_and_judge_agree_on_perfect_play():
@@ -224,7 +262,9 @@ ApproachRate: 9
 
 def _play_stream(key_pattern: list[int]) -> OsuEnv:
     """Stand on a 30-taps/s stream and cycle through key states (0 none, 1 K1, 2 K2), one per decision."""
-    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False)
+    # all notes on one spot: osu! would stack them up and left, out from under a cursor standing still, so stacking is
+    # off here (this is about the tap rate)
+    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, stacking=False)
     bm = parse_osu(_stream_map(12, 33))
     env = OsuEnv(MapData(bm, cfg), cfg)
     env.reset(mode="full")

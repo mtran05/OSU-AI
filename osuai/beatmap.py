@@ -246,14 +246,29 @@ class Beatmap:
         new_diff = apply_mods_to_difficulty(self.base_difficulty, mod_tuple, bitmask)
         r = new_diff.circle_radius
         flip = hr_flip_y and (("HR" in mod_tuple) != ("HR" in self.difficulty.mods))
-        new_objs = [replace(obj, radius=r) for obj in self.objects]
-        if self.stacked:  # back to the map's own positions: stacking runs after the flip, with the modded preempt
-            new_objs = [_shift_object(o, Vec2(3.0, 3.0) * o.stack_count) for o in new_objs]
+        # back to the map's own positions (with the radius they were stacked with): stacking runs after the flip, with
+        # the modded preempt and radius
+        new_objs = [replace(_unstack_object(obj), radius=r) for obj in self.objects]
         if flip:
             new_objs = [_flip_object_y(o) for o in new_objs]
         if self.stacked:
             apply_stacking(new_objs, new_diff.preempt, self.stack_leniency)
         return replace(self, difficulty=new_diff, objects=new_objs)
+
+    def with_stacking(self, on: bool = True) -> Beatmap:
+        """This map with osu!'s stacking applied (on) or removed (off); itself when it already is that way."""
+        if on == self.stacked:
+            return self
+        objs = [_unstack_object(o) for o in self.objects]
+        if on:
+            apply_stacking(objs, self.difficulty.preempt, self.stack_leniency)
+        return replace(self, objects=objs, stacked=on)
+
+
+def _unstack_object(obj: HitObject) -> HitObject:
+    """A copy of obj back at its own position, with no stack level."""
+    d = stack_offset(obj)
+    return _shift_object(obj, Vec2(-d.x, -d.y))
 
 
 def _shift_object(obj: HitObject, delta: Vec2) -> HitObject:
@@ -570,8 +585,15 @@ def build_slider_path(start: Vec2, curve_str: str, target_length: float) -> tupl
     return (cleaned, scaled_cum, target_length)
 
 
+def stack_offset(obj: HitObject) -> Vec2:
+    """Where stacking moves an object: up and left by a tenth of its radius per stack level, as osu!lazer does
+    (StackOffset = level x scale x -6.4, with scale = radius / 64)."""
+    d = -0.1 * obj.radius * obj.stack_count
+    return Vec2(d, d)
+
+
 def apply_stacking(objects: list[HitObject], ar_preempt: float, stack_leniency: float) -> None:
-    """Apply osu!stable's reverse-pass stacking offset (-3, -3 osu!px per stack)."""
+    """Apply osu!'s reverse-pass stacking (beatmap version 6+): find stacks, then move each object by stack_offset."""
     if not objects or stack_leniency <= 0.0:
         return
     stack_threshold = ar_preempt * stack_leniency
@@ -602,7 +624,7 @@ def apply_stacking(objects: list[HitObject], ar_preempt: float, stack_leniency: 
 
     for obj in objects:
         if obj.stack_count != 0:
-            delta = Vec2(-3.0 * obj.stack_count, -3.0 * obj.stack_count)
+            delta = stack_offset(obj)
             obj.pos = obj.pos + delta
             obj.end_pos = obj.end_pos + delta
             if obj.kind == "slider":

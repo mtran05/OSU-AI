@@ -119,7 +119,7 @@ python osuai/cli.py inspect maps/imported/<map_md5>.osu --mods HR,DT
 
 ## `judge` — Score a replay
 
-Judges a `.osr` replay against its `.osu` beatmap the way osu!lazer does. It prints what lazer's results screen shows: accuracy, score, max combo, 300/100/50/miss, slider ticks, slider ends, spinner spins and bonus, plus star rating and PP.
+Judges a `.osr` replay against its `.osu` beatmap the way osu!lazer does, with stacked notes where lazer puts them. It prints what lazer's results screen shows: accuracy, score, max combo, 300/100/50/miss, slider ticks, slider ends, spinner spins and bonus, plus star rating and PP.
 
 ```powershell
 python osuai/cli.py judge maps/imported/<map_md5>.osu out/<map_md5>/dqn.osr
@@ -343,7 +343,7 @@ python osuai/cli.py rollout --val-only --checkpoint checkpoints/round2_0-5star
 
 ## `render` — Preview what the agent sees
 
-Saves the simulated grayscale frames the agent sees as a PNG contact sheet, or with `--gif` as an animated GIF. With `--checkpoint`, a trained agent plays and its cursor and keys are shown. Without it, only the map is shown: objects appearing, approaching and disappearing, with no cursor. Frames are drawn with the model's own settings: its frame size and rate, and how it draws overlapping objects (as lazer does, or merged for checkpoints made before that; see the [design notes](design.md#what-the-agent-sees)). Previews run in real map time, breaks included. A GIF lasts `--seconds` from `--start-ms` and is capped at the end of the map; `--seconds full` renders the whole song.
+Saves the simulated grayscale frames the agent sees as a PNG contact sheet, or with `--gif` as an animated GIF. With `--checkpoint`, a trained agent plays and its cursor and keys are shown. Without it, only the map is shown: objects appearing, approaching and disappearing, with no cursor. Frames are drawn with the model's own settings: its frame size and rate, and how it draws overlapping objects and whether it stacks notes (as lazer does, or merged and unstacked for checkpoints made before that; see the [design notes](design.md#what-the-agent-sees)). Previews run in real map time, breaks included. A GIF lasts `--seconds` from `--start-ms` and is capped at the end of the map; `--seconds full` renders the whole song.
 
 ```powershell
 # Contact sheet of 16 frames of the map

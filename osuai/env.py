@@ -121,11 +121,15 @@ class EnvConfig:
     # them right after sliders. A small cost for being off the note just before its time asks for arrival with a margin.
     arrival_cost: float = 1.0
     arrival_lead_ms: float = 50.0
-    # draw overlapping objects as lazer does (an earlier object covers a later one, approach circles on top) instead of
-    # merging them by taking the brighter pixel. Merged, a stream's overlapping circles blur into one shape: a round 5
-    # agent made 2.3% of its stream hits 0.1-0.4 circle diameters apart late (a 100 or 50), against 0.1% for streams
-    # whose circles do not overlap. Checkpoints from before this setting load with False, the drawing they trained on.
-    lazer_draw_order: bool = True
+    # draw as lazer does: an earlier object covers a later one, approach circles go on top and fade in and out on lazer's
+    # timing, instead of merging overlapping objects by taking the brighter pixel. Merged, a stream's overlapping circles
+    # blur into one shape: a round 5 agent made 2.3% of its stream hits 0.1-0.4 circle diameters apart late (a 100 or
+    # 50), against 0.1% for streams whose circles do not overlap.
+    lazer_drawing: bool = True
+    # osu!'s stacking: notes on the same spot in quick succession are moved up and left by a tenth of the radius per
+    # stack level, as lazer draws and judges them. Without it a stack looks like one circle (7.3% of the notes of the
+    # held-out maps are stacked), and stacked notes are judged where lazer does not put them.
+    stacking: bool = True
 
     @property
     def dt_ms(self) -> float:
@@ -142,7 +146,7 @@ class EnvConfig:
 
     @property
     def render(self) -> RenderConfig:
-        return RenderConfig(width=self.width, hud_rows=self.hud_rows, lazer_draw_order=self.lazer_draw_order)
+        return RenderConfig(width=self.width, hud_rows=self.hud_rows, lazer_drawing=self.lazer_drawing)
 
     @property
     def obs_shape(self) -> tuple[int, int]:
@@ -178,7 +182,9 @@ class EnvConfig:
     def from_dict(cls, d: dict) -> EnvConfig:
         known = {f.name for f in fields(cls)}
         kw = {k: v for k, v in d.items() if k in known}
-        kw.setdefault("lazer_draw_order", False)  # saved before the setting existed: trained on the merged drawing
+        # saved before these settings existed: trained on the merged drawing and without stacking
+        kw.setdefault("lazer_drawing", False)
+        kw.setdefault("stacking", False)
         return cls(**kw)
 
 
@@ -251,6 +257,7 @@ class MapData:
     """Per-beatmap arrays and slider event schedules, shared by every env that plays this map."""
 
     def __init__(self, beatmap: Beatmap, cfg: EnvConfig) -> None:
+        beatmap = beatmap.with_stacking(cfg.stacking)  # positions as this agent plays them (see EnvConfig.stacking)
         self.bm = beatmap
         objs = beatmap.objects
         if not objs:
