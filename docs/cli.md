@@ -307,6 +307,7 @@ Rewards (`--reward-*`, `--spin-reward`, `--spin-bonus`, `--timing-bonus`, `--aim
 | `--eps-start <float>`                     | `1.0` (`0` resuming)             | Initial share of random actions; 0.3 when resuming with `--no-noisy`.                                                                                                                                 |
 | `--eps-decay <int>` / `--eps-end <float>` | `500000` / `0.02` (`0` resuming) | Linear $`\varepsilon`$ schedule from `--eps-start`. Round 1's small floor keeps some hits in the replay buffer; resumed rounds use no random actions (0.05 with `--no-noisy`).                        |
 | `--key-explore <float>`                   | `0.2`                            | How often a random action presses a key (K1, K2 or a late key).                                                                                                                                       |
+| `--timing-explore <float>`                | `0.05`                           | How often a press the network chose is made on its other tick (K1 ↔ K1 late, K2 ↔ K2 late), in every round, so it learns when the press half a decision later or earlier is better. `0` turns it off. |
 
 </details>
 

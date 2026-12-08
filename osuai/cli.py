@@ -478,6 +478,8 @@ def cmd_train(args: argparse.Namespace) -> int:
         raise ValueError(f"--per-alpha and --per-beta must be within 0..1, got {args.per_alpha} and {args.per_beta}")
     if args.lr_end is not None and not 0.0 < args.lr_end <= args.lr:
         raise ValueError(f"--lr-end must be above 0 and at most --lr ({args.lr}), got {args.lr_end}")
+    if not 0.0 <= args.timing_explore <= 1.0:
+        raise ValueError(f"--timing-explore must be within 0..1, got {args.timing_explore}")
     round_no = len(resume.history) + 1 if resume is not None else 1
     run_dir = _prepare_round_dir(args.out, round_no, args.min_stars, args.max_stars, args.force)
     print(f"[train] round {round_no} -> {run_dir}")
@@ -577,6 +579,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         eps_decay_steps=args.eps_decay,
         eps_start=eps_start,
         key_explore_prob=args.key_explore,
+        timing_explore_prob=args.timing_explore,
         eps_end=eps_end,
         eval_interval=args.eval_interval,
         eval_maps=args.eval_maps,
@@ -1037,7 +1040,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--max-speed", type=float, default=12000.0, help="Cursor speed cap in osu!px per second")
     p_tr.add_argument("--learning-starts", type=int, default=20_000, help="Transitions collected before learning starts")
     p_tr.add_argument("--target-update", type=int, default=500, help="Gradient updates between target-network syncs")
-    p_tr.add_argument("--key-explore", type=float, default=0.2, help="Probability that a random action holds a key (K1 or K2)")
+    p_tr.add_argument("--key-explore", type=float, default=0.2, help="Probability that a random action holds a key (any key state)")
+    p_tr.add_argument(
+        "--timing-explore", type=float, default=0.05,
+        help="Probability that a press the network chose is made on its other tick (K1 <-> K1 late, K2 <-> K2 late), "
+        "in every round, so it learns when the half-decision-later press is better (default 0.05; 0 turns it off)",
+    )
     p_tr.add_argument(
         "--eps-start", type=float, default=None,
         help="Initial share of random actions (default 1.0 in round 1; when resuming 0 with noisy layers, else 0.3)",

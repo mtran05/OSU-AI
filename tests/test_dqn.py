@@ -107,6 +107,25 @@ def test_renderer_draws_the_earlier_circle_on_top():
     assert near(old, 120 - r) >= I_CIRCLE_BORDER * 255 - 8  # the second circle's border shows through
 
 
+def test_timing_exploration_swaps_a_press_to_its_other_tick():
+    from osuai.dqn import swap_press_timing
+
+    n_keys = 5  # none, K1, K2, K1 late, K2 late
+    cells = np.array([0, 3, 7, 7, 9, 2])
+    keys = np.array([0, 1, 2, 3, 4, 0])
+    actions = cells * n_keys + keys
+    rng = np.random.default_rng(0)
+    swapped = swap_press_timing(actions, n_keys, 1.0, rng)
+    assert np.array_equal(swapped // n_keys, cells)  # same aim cell
+    assert np.array_equal(swapped % n_keys, [0, 3, 4, 1, 2, 0])  # K1 <-> K1 late, K2 <-> K2 late, no key stays
+    assert np.array_equal(swap_press_timing(actions, n_keys, 0.0, rng), actions)
+    assert np.array_equal(swap_press_timing(cells * 3 + np.array([0, 1, 2, 1, 2, 0]), 3, 1.0, rng),
+                          cells * 3 + np.array([0, 1, 2, 1, 2, 0]))  # no late keys: nothing to swap
+    many = np.full(20000, 4 * n_keys + 1)  # cell 4, K1
+    share = float(np.mean(swap_press_timing(many, n_keys, 0.05, rng) % n_keys == 3))
+    assert 0.04 < share < 0.06
+
+
 def test_approach_circle_fades_out_after_the_circle_time_as_in_lazer():
     from osuai.render import APPROACH_FADE_OUT_MS, FrameRenderer, RenderConfig
 
@@ -445,6 +464,9 @@ def test_cli_curriculum_round_folders(tmp_path: Path, capsys, monkeypatch):
     assert (r2_ck.dqn_cfg.eps_start, r2_ck.dqn_cfg.eps_end) == (0.0, 0.0)
     # a decaying learning rate ends the round near --lr-end (a polishing round); round 1 kept a constant one
     assert r1_ck.dqn_cfg.lr_end is None and r2_ck.dqn_cfg.lr_end == 1e-5
+    assert r1_ck.dqn_cfg.timing_explore_prob == 0.05  # timing exploration is on by default, in every round
+    with pytest.raises(ValueError, match="--timing-explore"):
+        main(["train", *common, "--steps", "50", "--timing-explore", "1.5", "--out", str(tmp_path / "bad")])
     assert r2_ck.opt_state["param_groups"][0]["lr"] < 2e-5
     assert r2_ck.history[-1]["resumed_from"].endswith("round1_0-4star/last.pt")
     assert latest_round_dir(tmp_path / "checkpoints") == r2
