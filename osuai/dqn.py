@@ -31,7 +31,7 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 from osuai.beatmap import Beatmap, Frame
-from osuai.env import EnvConfig, MapData, OsuEnv, PlayStats
+from osuai.env import KEY_STATES, EnvConfig, MapData, OsuEnv, PlayStats
 
 CHECKPOINT_VERSION = "dqn-v4"  # checkpoint format identifier, stored in every checkpoint
 
@@ -523,6 +523,11 @@ class DQNConfig:
     # still acting at random 80% of the time, and only took off once ε neared its floor; 500k halves that wait
     eps_decay_steps: int = 500_000
     key_explore_prob: float = 0.2  # a random key action holds the key down this often (osu! punishes spam)
+    # timing exploration: a press the network chose is made on its other tick this often (K1 <-> K1 late, K2 <-> K2
+    # late: half a decision later or earlier), in every round. Random actions (round 1 only) aim anywhere, so they
+    # almost never put a late key on a note, and the noisy layers alone found the late keys slowly: a round 5 agent
+    # pressed on the middle tick 5.6% of the time (UR 95), another 37% of the time (UR 68)
+    timing_explore_prob: float = 0.05
     grad_clip: float = 10.0
     eval_interval: int = 100_000
     eval_maps: int = 12  # validation maps per evaluation, spread over the round's star range (more: a steadier best.pt)
@@ -589,6 +594,19 @@ def td_loss(
         per_sample = huber.mean(dim=(1, 2))
     priority = delta.detach().abs().mean(dim=2).sum(dim=1)
     return per_sample, priority, z_sel.detach().mean(dim=1)
+
+
+def swap_press_timing(actions: np.ndarray, n_keys: int, prob: float, rng: np.random.Generator) -> np.ndarray:
+    """Make each press among `actions` on its other tick with probability `prob`: K1 <-> K1 late, K2 <-> K2 late
+    (key states 1 <-> 3 and 2 <-> 4, see EnvConfig.key_plan), same aim cell. No-key actions, and actions without late
+    keys (n_keys 3), are left alone. Returns a new array."""
+    out = np.array(actions, copy=True)
+    if prob <= 0.0 or n_keys != len(KEY_STATES) + 2:
+        return out
+    key = out % n_keys
+    swap = (key > 0) & (rng.random(out.shape) < prob)
+    twin = np.where(key <= 2, key + 2, key - 2)
+    return np.where(swap, out - key + twin, out)
 
 
 def epsilon_at(cfg: DQNConfig, step: int) -> float:
@@ -995,8 +1013,9 @@ def train_dqn(
         if cfg.noisy:
             online.reset_noise()  # fresh exploration noise for every decision
         actions = greedy_actions(online, stacks, device)
-        # epsilon-greedy: a random action aims at a uniformly random cell and holds a key (K1 or K2, 50/50)
-        # only key_explore_prob of the time (osu! punishes spam clicking, so frequent random presses mostly miss)
+        actions = swap_press_timing(actions, n_keys, cfg.timing_explore_prob, rng)
+        # epsilon-greedy: a random action aims at a uniformly random cell and holds a key (any of K1, K2, K1 late,
+        # K2 late) only key_explore_prob of the time (osu! punishes spam clicking, so frequent random presses mostly miss)
         rand = rng.random(cfg.n_envs) < eps
         if rand.any():
             k = int(rand.sum())

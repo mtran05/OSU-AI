@@ -247,7 +247,7 @@ def _result_row(res, bm: Beatmap) -> dict:
 def cmd_judge(args: argparse.Namespace) -> int:
     rep = decode_osr(args.replay)
     mods = args.mods if args.mods else rep.mods
-    bm = parse_osu(args.map, mods=mods)
+    bm = parse_osu(args.map, mods=mods, enable_stacking=True)  # stacked notes where osu!lazer puts them
     res = judge_replay(bm, rep.frames)
     print(json.dumps({"player": rep.player_name, **_result_row(res, bm)}, indent=2))
     return 0
@@ -285,7 +285,7 @@ def cmd_bench(args: argparse.Namespace) -> int:
     for entry in maps_list:
         raw_p = Path(entry["path"])
         mods = args.mods or entry.get("mods", ["NM"])
-        bm = parse_osu(raw_p, mods=mods)
+        bm = parse_osu(raw_p, mods=mods).with_stacking(agent.env_cfg.stacking)  # judged where the agent played
 
         frames = quantize_frames(_dqn_play(agent, bm))
         res = judge_replay(bm, frames)
@@ -478,6 +478,8 @@ def cmd_train(args: argparse.Namespace) -> int:
         raise ValueError(f"--per-alpha and --per-beta must be within 0..1, got {args.per_alpha} and {args.per_beta}")
     if args.lr_end is not None and not 0.0 < args.lr_end <= args.lr:
         raise ValueError(f"--lr-end must be above 0 and at most --lr ({args.lr}), got {args.lr_end}")
+    if not 0.0 <= args.timing_explore <= 1.0:
+        raise ValueError(f"--timing-explore must be within 0..1, got {args.timing_explore}")
     round_no = len(resume.history) + 1 if resume is not None else 1
     run_dir = _prepare_round_dir(args.out, round_no, args.min_stars, args.max_stars, args.force)
     print(f"[train] round {round_no} -> {run_dir}")
@@ -577,6 +579,7 @@ def cmd_train(args: argparse.Namespace) -> int:
         eps_decay_steps=args.eps_decay,
         eps_start=eps_start,
         key_explore_prob=args.key_explore,
+        timing_explore_prob=args.timing_explore,
         eps_end=eps_end,
         eval_interval=args.eval_interval,
         eval_maps=args.eval_maps,
@@ -660,7 +663,7 @@ def cmd_rollout(args: argparse.Namespace) -> int:
 
     results = []
     for mp in map_paths:
-        bm = parse_osu(mp, mods=args.mods)
+        bm = parse_osu(mp, mods=args.mods).with_stacking(agent.env_cfg.stacking)  # judged where the agent played
         frames = quantize_frames(_dqn_play(agent, bm))  # judge exactly what the .osr will contain
         res = judge_replay(bm, frames)
         out_path = _resolve_osr_out_path(mp, "dqn", args.out)
@@ -1037,7 +1040,12 @@ def build_parser() -> argparse.ArgumentParser:
     p_tr.add_argument("--max-speed", type=float, default=12000.0, help="Cursor speed cap in osu!px per second")
     p_tr.add_argument("--learning-starts", type=int, default=20_000, help="Transitions collected before learning starts")
     p_tr.add_argument("--target-update", type=int, default=500, help="Gradient updates between target-network syncs")
-    p_tr.add_argument("--key-explore", type=float, default=0.2, help="Probability that a random action holds a key (K1 or K2)")
+    p_tr.add_argument("--key-explore", type=float, default=0.2, help="Probability that a random action holds a key (any key state)")
+    p_tr.add_argument(
+        "--timing-explore", type=float, default=0.05,
+        help="Probability that a press the network chose is made on its other tick (K1 <-> K1 late, K2 <-> K2 late), "
+        "in every round, so it learns when the half-decision-later press is better (default 0.05; 0 turns it off)",
+    )
     p_tr.add_argument(
         "--eps-start", type=float, default=None,
         help="Initial share of random actions (default 1.0 in round 1; when resuming 0 with noisy layers, else 0.3)",

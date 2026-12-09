@@ -77,6 +77,93 @@ def test_renderer_shows_objects_cursor_and_key_overlay():
     assert pressed[fh + 1 :, :].max() == 255  # key overlay lights up while a key is held
 
 
+def test_renderer_draws_the_earlier_circle_on_top():
+    from osuai.render import I_APPROACH, I_CIRCLE_BORDER, I_CIRCLE_FILL, FrameRenderer, RenderConfig
+
+    # two overlapping circles 100 ms apart, as in a stream: the first one hides the second one's border (osu!lazer's
+    # draw order), while the second one's approach circle stays above both
+    head = SIMPLE_MAP.split("[HitObjects]")[0]
+    bm = parse_osu(head + "[HitObjects]\n100,100,1000,1,0,0:0:0:0:\n120,100,1100,1,0,0:0:0:0:\n")
+    rend = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0))  # 1 pixel per osu!px
+    r = bm.difficulty.circle_radius
+    t = 900.0
+    frame = rend.render(t, None, None, False, False, [0, 1], np.array([True, True]))
+    def near(f, x):  # the brightest of the pixels around osu!px x on row 100 (pixel k covers osu!px k..k+1)
+        k = int(round(x - 0.5))
+        return int(f[100, k - 1 : k + 2].max())
+
+    assert near(frame, 120 - r) <= I_CIRCLE_FILL * 255 + 2  # its left border, inside the first circle: covered by its fill
+    assert near(frame, 120 + r) >= I_CIRCLE_BORDER * 255 - 8  # its right border is in the open
+    prog = (t - (1100 - rend.preempt)) / rend.preempt
+    for x in (120 + r * (1 + 3 * (1 - prog)), 120 - r * (1 + 3 * (1 - prog))):  # its approach circle, right and left
+        k = int(round(x - 0.5))  # pixel k covers osu!px k..k+1
+        assert frame[100, k - 1 : k + 2].max() >= 0.75 * I_APPROACH * 255  # on top of everything (1-px ring, anti-aliased)
+
+    # checkpoints saved before the setting keep the merged drawing they trained on (the brighter pixel wins)
+    assert EnvConfig().lazer_drawing and not EnvConfig.from_dict({"width": 128}).lazer_drawing
+    assert EnvConfig.from_dict(EnvConfig().to_dict()).lazer_drawing
+    merged = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_drawing=False))
+    old = merged.render(t, None, None, False, False, [0, 1], np.array([True, True]))
+    assert near(old, 120 - r) >= I_CIRCLE_BORDER * 255 - 8  # the second circle's border shows through
+
+
+def test_timing_exploration_swaps_a_press_to_its_other_tick():
+    from osuai.dqn import swap_press_timing
+
+    n_keys = 5  # none, K1, K2, K1 late, K2 late
+    cells = np.array([0, 3, 7, 7, 9, 2])
+    keys = np.array([0, 1, 2, 3, 4, 0])
+    actions = cells * n_keys + keys
+    rng = np.random.default_rng(0)
+    swapped = swap_press_timing(actions, n_keys, 1.0, rng)
+    assert np.array_equal(swapped // n_keys, cells)  # same aim cell
+    assert np.array_equal(swapped % n_keys, [0, 3, 4, 1, 2, 0])  # K1 <-> K1 late, K2 <-> K2 late, no key stays
+    assert np.array_equal(swap_press_timing(actions, n_keys, 0.0, rng), actions)
+    assert np.array_equal(swap_press_timing(cells * 3 + np.array([0, 1, 2, 1, 2, 0]), 3, 1.0, rng),
+                          cells * 3 + np.array([0, 1, 2, 1, 2, 0]))  # no late keys: nothing to swap
+    many = np.full(20000, 4 * n_keys + 1)  # cell 4, K1
+    share = float(np.mean(swap_press_timing(many, n_keys, 0.05, rng) % n_keys == 3))
+    assert 0.04 < share < 0.06
+
+
+def test_approach_circle_fades_out_after_the_circle_time_as_in_lazer():
+    from osuai.render import APPROACH_FADE_OUT_MS, FrameRenderer, RenderConfig
+
+    head = SIMPLE_MAP.split("[HitObjects]")[0]
+    bm = parse_osu(head + "[HitObjects]\n200,150,1000,1,0,0:0:0:0:\n")
+    r = bm.difficulty.circle_radius
+
+    def border(lazer: bool, t: float) -> int:
+        # brightest pixel on the circle's border, where the approach circle lies once it has shrunk to the circle's size
+        rend = FrameRenderer(bm, RenderConfig(width=512, hud_rows=0, lazer_drawing=lazer))
+        f = rend.render(t, None, None, False, False, [0], np.array([True]))
+        k = int(round(200 + r - 0.5))
+        return int(f[150, k - 1 : k + 2].max())
+
+    # lazer: the ring reaches the circle's size at its time and fades out over 50 ms, brightening the border at first;
+    # the old drawing hid it at the circle's time, leaving the border alone
+    just_after = border(True, 1005)
+    assert just_after > border(True, 1000 + APPROACH_FADE_OUT_MS + 5) == border(False, 1005)
+    assert just_after >= 0.8 * 0.85 * 255
+
+
+def test_env_applies_stacking_as_set_and_keeps_it_off_for_older_checkpoints():
+    from tests.test_beatmap import MINIMAL_OSU
+
+    # three circles on one spot, 400 ms apart: osu! stacks them (AR 8, stack leniency 0.7)
+    stack_osu = MINIMAL_OSU.split("[HitObjects]")[0] + "[HitObjects]\n" + "".join(
+        f"100,100,{t},1,0,0:0:0:0:\n" for t in (1000, 1400, 1800))
+    plain = parse_osu(stack_osu)
+    md = MapData(plain, EnvConfig())  # new runs: stacked, as lazer draws and judges them
+    step = plain.difficulty.circle_radius / 10
+    assert md.bm.stacked and np.allclose(md.px, [100 - 2 * step, 100 - step, 100]) and np.allclose(md.py, md.px)
+    assert np.allclose(md.renderer.bm.objects[0].pos.x, md.px[0])  # drawn where it is judged
+    old = MapData(plain, EnvConfig.from_dict({"width": 128}))  # a checkpoint saved before the setting: no stacking
+    assert not old.bm.stacked and np.allclose(old.px, 100)
+    # the replay judge scores a perfect play at the stacked positions perfectly
+    assert judge_replay(md.bm, perfect_inputs(md.bm)).accuracy == 100.0
+
+
 def test_env_and_judge_agree_on_perfect_play():
     cfg = EnvConfig()
     bm = parse_osu(COMPLEX_MAP)
@@ -194,7 +281,9 @@ ApproachRate: 9
 
 def _play_stream(key_pattern: list[int]) -> OsuEnv:
     """Stand on a 30-taps/s stream and cycle through key states (0 none, 1 K1, 2 K2), one per decision."""
-    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False)
+    # all notes on one spot: osu! would stack them up and left, out from under a cursor standing still, so stacking is
+    # off here (this is about the tap rate)
+    cfg = EnvConfig(aim_shaping=0.0, skip_breaks=False, stacking=False)
     bm = parse_osu(_stream_map(12, 33))
     env = OsuEnv(MapData(bm, cfg), cfg)
     env.reset(mode="full")
@@ -375,6 +464,9 @@ def test_cli_curriculum_round_folders(tmp_path: Path, capsys, monkeypatch):
     assert (r2_ck.dqn_cfg.eps_start, r2_ck.dqn_cfg.eps_end) == (0.0, 0.0)
     # a decaying learning rate ends the round near --lr-end (a polishing round); round 1 kept a constant one
     assert r1_ck.dqn_cfg.lr_end is None and r2_ck.dqn_cfg.lr_end == 1e-5
+    assert r1_ck.dqn_cfg.timing_explore_prob == 0.05  # timing exploration is on by default, in every round
+    with pytest.raises(ValueError, match="--timing-explore"):
+        main(["train", *common, "--steps", "50", "--timing-explore", "1.5", "--out", str(tmp_path / "bad")])
     assert r2_ck.opt_state["param_groups"][0]["lr"] < 2e-5
     assert r2_ck.history[-1]["resumed_from"].endswith("round1_0-4star/last.pt")
     assert latest_round_dir(tmp_path / "checkpoints") == r2

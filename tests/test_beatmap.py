@@ -145,12 +145,23 @@ def test_stacking_follows_hr_flip_and_modded_preempt():
         f"100,100,{t},1,0,0:0:0:0:\n" for t in (1000, 1400, 1800))
     nm = parse_osu(stack_osu, enable_stacking=True)
     hr = parse_osu(stack_osu, mods="HR", enable_stacking=True)
-    assert [(o.pos.x, o.pos.y) for o in nm.objects] == [(94.0, 94.0), (97.0, 97.0), (100.0, 100.0)]
+    step = nm.difficulty.circle_radius / 10  # lazer's offset: a tenth of the radius per stack level, up and left
+    assert all(math.isclose(o.pos.x, 100 - k * step) and math.isclose(o.pos.y, 100 - k * step)
+               for o, k in zip(nm.objects, (2, 1, 0)))
     assert [(o.pos.x, o.pos.y) for o in hr.objects] == [(100.0, 284.0)] * 3
 
     def pos(bm):
-        return [(o.pos.x, o.pos.y, o.stack_count) for o in bm.objects]
+        return [(round(o.pos.x, 6), round(o.pos.y, 6), o.stack_count) for o in bm.objects]
 
     assert pos(nm.with_mods("HR")) == pos(hr)
     assert pos(hr.with_mods("NM")) == pos(nm)
     assert pos(nm.with_mods("HR").with_mods("HR")) == pos(hr)
+
+    # turning stacking on and off for a parsed map, as the environment does per agent (EnvConfig.stacking)
+    plain = parse_osu(stack_osu)
+    assert not plain.stacked and plain.with_stacking(False) is plain
+    assert pos(plain.with_stacking(True)) == pos(nm) and nm.with_stacking(True) is nm
+    assert pos(nm.with_stacking(False)) == pos(plain) and [o.stack_count for o in nm.objects] == [2, 1, 0]
+    # a larger circle (lower CS) is moved further per level
+    big = parse_osu(stack_osu.replace("CircleSize: 4", "CircleSize: 2"), enable_stacking=True)
+    assert math.isclose(100 - big.objects[0].pos.x, 2 * big.difficulty.circle_radius / 10)

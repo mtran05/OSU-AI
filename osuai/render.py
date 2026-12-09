@@ -13,6 +13,8 @@ A spinner fills its whole area (so a running spinner never looks like an empty s
 over its duration (time left), and a line from its centre that turns with the rotation that counts toward it, as
 lazer's spinner disc turns: it only moves while a key is held, so the frame shows whether spinning registers.
 A HUD strip under the playfield shows the K1 / K2 key overlay (lit while the key is held).
+Overlapping objects are drawn as in lazer: an earlier object covers a later one (so in a stream or stack the next note
+to hit is on top), and approach circles are drawn above every object.
 """
 
 from __future__ import annotations
@@ -42,6 +44,8 @@ I_BALL = 0.75
 I_APPROACH = 0.85
 I_CURSOR = 1.00
 
+APPROACH_FADE_OUT_MS = 50.0  # lazer fades an approach circle out over 50 ms from its circle's time
+
 SPINNER_MAX_R = 180.0
 SPINNER_MIN_R = 16.0
 
@@ -50,6 +54,9 @@ SPINNER_MIN_R = 16.0
 class RenderConfig:
     width: int = 128  # playfield width in pixels; height follows the 4:3 playfield
     hud_rows: int = 4
+    # draw as lazer does (an earlier object on top, approach circles above all, fading in and out on lazer's timing);
+    # False merges overlapping objects by the brighter pixel, the drawing of older checkpoints (EnvConfig.lazer_drawing)
+    lazer_drawing: bool = True
 
     @property
     def scale(self) -> float:
@@ -149,7 +156,17 @@ class FrameRenderer:
         d = np.hypot(gx - (u0 + t * du), gy - (v0 + t * dv))
         self._blend(canvas, (by0, by1, bx0, bx1), np.clip(self.ring_w * 0.5 + 0.5 - d, 0.0, 1.0) * inten)
 
+    def _paint(self, canvas: np.ndarray, bb: tuple[int, int, int, int], val: np.ndarray, cover: np.ndarray, alpha: float) -> None:
+        """Draw an opaque shape over what is already there: `cover` (0..1) is how much of each pixel it covers, `val`
+        its intensity there (already weighted by cover), `alpha` its fade-in."""
+        y0, y1, x0, x1 = bb
+        region = canvas[y0:y1, x0:x1]
+        region *= 1.0 - alpha * cover
+        region += alpha * val
+
     def _hit_circle(self, canvas: np.ndarray, x: float, y: float, inten: float) -> None:
+        """A hit circle (fill and border). In lazer's draw order it covers whatever is under it, so a circle on top
+        hides the ones below; otherwise it merges with them (the brighter pixel wins)."""
         u, v = self._to_px(x, y)
         bb = self._bbox(u, v, self.r_px + self.ring_w + 1.0)
         if bb is None or inten <= 0.0:
@@ -157,7 +174,11 @@ class FrameRenderer:
         d = self._dist(bb, u, v)
         fill = np.clip(self.r_px - d + 0.5, 0.0, 1.0) * I_CIRCLE_FILL
         border = np.clip(self.ring_w * 0.5 + 0.5 - np.abs(d - self.r_px), 0.0, 1.0) * I_CIRCLE_BORDER
-        self._blend(canvas, bb, np.maximum(fill, border) * inten)
+        if self.cfg.lazer_drawing:
+            cover = np.clip(self.r_px + self.ring_w * 0.5 + 0.5 - d, 0.0, 1.0)
+            self._paint(canvas, bb, np.maximum(fill, border), cover, inten)
+        else:
+            self._blend(canvas, bb, np.maximum(fill, border) * inten)
 
     def _slider_mask(self, idx: int, obj: HitObject) -> tuple[int, int, int, int, np.ndarray] | None:
         if idx in self._slider_cache:
@@ -235,7 +256,11 @@ class FrameRenderer:
         field = canvas[: self.fh]
         objs = self.bm.objects
 
-        for i in visible:
+        # As in osu!lazer, an earlier object is drawn over a later one (the next note to hit is on top and hides the
+        # circles after it), and approach circles go above every object. `visible` is in time order, so draw it backwards.
+        # Without lazer's order (older checkpoints) everything merges by the brighter pixel, so the order doesn't matter.
+        lazer = self.cfg.lazer_drawing
+        for i in reversed(visible) if lazer else visible:
             o = objs[i]
             alpha = min(max((t - (o.time - self.preempt)) / self.fade_in, 0.0), 1.0)
             if alpha <= 0.0:
@@ -262,7 +287,10 @@ class FrameRenderer:
                 m = self._slider_mask(i, o)
                 if m is not None:
                     y0, y1, x0, x1, mask = m
-                    self._blend(field, (y0, y1, x0, x1), mask * alpha)
+                    if lazer:
+                        self._paint(field, (y0, y1, x0, x1), mask, np.minimum(mask / I_SLIDER_BODY, 1.0), alpha)
+                    else:
+                        self._blend(field, (y0, y1, x0, x1), mask * alpha)
                 if o.time <= t <= o.end_time:
                     b = o.slider_pos_at_time(t)
                     self._disc(field, b.x, b.y, self.r_px * 0.8, I_BALL)
@@ -271,9 +299,21 @@ class FrameRenderer:
 
             if head_pending[i]:
                 self._hit_circle(field, o.pos.x, o.pos.y, alpha)
-                if t < o.time:
-                    prog = min(max((t - (o.time - self.preempt)) / self.preempt, 0.0), 1.0)
-                    self._ring(field, o.pos.x, o.pos.y, self.r_px * (1.0 + 3.0 * (1.0 - prog)), I_APPROACH * alpha)
+
+        # approach circles, above every object (merged with them without lazer's drawing). They shrink from 4x the circle
+        # to its size by the circle's time; lazer fades them in over twice the circle's fade-in (at most the preempt) and
+        # out over 50 ms from the circle's time (DrawableHitCircle), while the merged drawing hid them at that time
+        ring_in = min(2.0 * self.fade_in, self.preempt) if lazer else self.fade_in
+        ring_out = APPROACH_FADE_OUT_MS if lazer else 0.0
+        for i in visible:
+            o = objs[i]
+            if o.kind == "spinner" or not head_pending[i] or t >= o.time + ring_out:
+                continue
+            alpha = min(max((t - (o.time - self.preempt)) / ring_in, 0.0), 1.0)
+            if t > o.time:
+                alpha *= 1.0 - (t - o.time) / ring_out
+            prog = min(max((t - (o.time - self.preempt)) / self.preempt, 0.0), 1.0)
+            self._ring(field, o.pos.x, o.pos.y, self.r_px * (1.0 + 3.0 * (1.0 - prog)), I_APPROACH * alpha)
 
         if cursor_x is not None and cursor_y is not None:
             self._disc(field, cursor_x, cursor_y, self.cursor_px, I_CURSOR)

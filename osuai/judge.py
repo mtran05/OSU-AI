@@ -7,7 +7,8 @@ standardised total score).
 
 Results closely match lazer's but not exactly: lazer judges on rendered frames, so even the same replay can score
 slightly differently between playbacks. Here sliders are tracked on a ~240 Hz grid plus every replay frame and tick
-time, spinners per replay frame, and stacking offsets are not applied. PP comes from rosu-pp's osu!stable formula.
+time, and spinners per replay frame. Stacked notes are judged where the beatmap puts them: with osu!'s stacking
+offsets when it was parsed with stacking (Beatmap.stacked), as lazer does. PP comes from rosu-pp's osu!stable formula.
 """
 
 from __future__ import annotations
